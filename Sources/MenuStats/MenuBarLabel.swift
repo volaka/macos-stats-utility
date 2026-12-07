@@ -29,6 +29,9 @@ struct MenuBarLabel: View {
                     .font(.system(size: 13).monospacedDigit())
             }
         }
+        // Regular-weight glyphs are mostly antialiased edges once tinted, and read as grey beside
+        // the system's heavier menu bar items.
+        .fontWeight(.medium)
         .foregroundStyle(.black)
         .padding(.horizontal, 4)
         .fixedSize()

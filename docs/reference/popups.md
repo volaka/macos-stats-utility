@@ -73,7 +73,7 @@ The header shows how full the startup volume is.
 | Write | Current write speed | Internal block storage statistics |
 | One row per volume | Name, used of total space and a capacity bar | Mounted volumes |
 
-Volume rows have an internal or external drive icon. The bar turns orange above 75% and red above 90%.
+Volume rows have an internal or external drive icon. The bar is blue, turns orange above 75% and red above 90%.
 The list updates when a volume is mounted or ejected. Read and Write cover internal drives only.
 
 ## Network

@@ -26,13 +26,14 @@ extension DetailRow where Value == Text {
     }
 }
 
-/// Thin horizontal capacity bar; turns orange then red as it fills.
+/// Thin horizontal capacity bar: blue, then orange, then red as it fills. Not the accent colour,
+/// which can itself be orange and read as a warning.
 struct CapacityBar: View {
     let fraction: Double
 
     var body: some View {
         ProgressView(value: min(max(fraction, 0), 1))
-            .tint(fraction > 0.9 ? .red : fraction > 0.75 ? .orange : .accentColor)
+            .tint(fraction > 0.9 ? .red : fraction > 0.75 ? .orange : .blue)
     }
 }
 

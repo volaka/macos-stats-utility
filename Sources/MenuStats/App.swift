@@ -19,7 +19,13 @@ enum Main {
 }
 
 struct MenuStatsApp: App {
-    @State private var monitor = Monitor()
+    @State private var monitor: Monitor
+
+    init() {
+        let monitor = Monitor(settings: MenuStatsCore.Settings())
+        monitor.start()
+        _monitor = State(initialValue: monitor)
+    }
 
     var body: some Scene {
         MenuBarExtra("MenuStats", systemImage: "gauge.with.dots.needle.50percent") {
@@ -35,12 +41,12 @@ struct StatsPanel: View {
     var body: some View {
         GlassEffectContainer(spacing: 10) {
             VStack(spacing: 10) {
-                Card(title: "CPU", symbol: "cpu", value: Format.percent(monitor.cpu)) {
+                Card(title: "CPU", symbol: "cpu", value: Format.percent(monitor.cpu.total)) {
                     Sparkline(values: monitor.cpuHistory.values, maxValue: 1, color: .blue)
                 }
 
                 Card(title: "Memory", symbol: "memorychip", value: memoryValue) {
-                    ProgressView(value: Double(monitor.memoryUsed), total: Double(monitor.memoryTotal))
+                    ProgressView(value: Double(monitor.memory.used), total: Double(monitor.memoryTotal))
                         .tint(.purple)
                 }
 
@@ -81,7 +87,7 @@ struct StatsPanel: View {
     }
 
     private var memoryValue: String {
-        "\(Format.memory(Double(monitor.memoryUsed))) / \(Format.memory(Double(monitor.memoryTotal)))"
+        "\(Format.memory(Double(monitor.memory.used))) / \(Format.memory(Double(monitor.memoryTotal)))"
     }
 
     private func batteryState(_ battery: Battery) -> String {
@@ -131,64 +137,5 @@ struct Sparkline: View {
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .frame(height: 36)
-    }
-}
-
-@MainActor @Observable
-final class Monitor {
-    static let interval = 5.0
-    static let historyLength = 60
-
-    private(set) var cpu = 0.0
-    private(set) var cpuHistory = History(limit: historyLength)
-    private(set) var memoryUsed: UInt64 = 0
-    let memoryTotal = ProcessInfo.processInfo.physicalMemory
-    private(set) var download = 0.0
-    private(set) var upload = 0.0
-    private(set) var downloadHistory = History(limit: historyLength)
-    private(set) var uploadHistory = History(limit: historyLength)
-    private(set) var battery: Battery?
-
-    private var lastTicks: CPUTicks?
-    private var lastNet: NetBytes?
-    private var lastSample = ContinuousClock.now
-
-    // Samples for the app's lifetime, so graphs already have data when the panel opens.
-    init() {
-        Task {
-            while true {
-                sample()
-                try? await Task.sleep(for: .seconds(Self.interval))
-            }
-        }
-    }
-
-    private func sample() {
-        let now = ContinuousClock.now
-        let seconds = (now - lastSample) / .seconds(1)
-        lastSample = now
-
-        if let ticks = Stats.readCPUTicks() {
-            if let lastTicks {
-                cpu = Stats.cpuLoad(from: lastTicks, to: ticks).total
-                cpuHistory.append(cpu)
-            }
-            lastTicks = ticks
-        }
-
-        if let pages = Stats.readMemoryPages() {
-            memoryUsed = Stats.memoryUsed(pages, pageSize: UInt64(getpagesize()))
-        }
-
-        let net = Stats.readNetBytes()
-        if let lastNet {
-            download = Stats.rate(from: lastNet.received, to: net.received, seconds: seconds)
-            upload = Stats.rate(from: lastNet.sent, to: net.sent, seconds: seconds)
-            downloadHistory.append(download)
-            uploadHistory.append(upload)
-        }
-        lastNet = net
-
-        battery = Stats.battery(from: Stats.readBatteryProperties())
     }
 }

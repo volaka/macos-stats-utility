@@ -1,0 +1,128 @@
+import Foundation
+import Testing
+@testable import MenuStatsCore
+
+@MainActor private func makeSettings() -> Settings {
+    Settings(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+}
+
+@MainActor private final class FakeReader: SystemReading {
+    var ticks: [CPUTicks] = []
+    var cores: [CPUTicks] = []
+    var layout: CoreLayout?
+    var processes: [Int32: ProcessTimes] = [:]
+    var pages: MemoryPages?
+    var swapValue: Swap?
+    var pressure = MemoryPressure.normal
+    var gpuReading: GPUReading?
+    var disk = DiskBytes(read: 0, written: 0)
+    var volumeList: [Volume] = []
+    var net = NetBytes(received: 0, sent: 0)
+    var details: NetworkDetails?
+    var batteryValue: Battery?
+
+    var cpuTickCalls = 0
+    var processCalls = 0
+    var volumeCalls = 0
+
+    func cpuTicks() -> CPUTicks? {
+        cpuTickCalls += 1
+        return ticks.isEmpty ? nil : ticks.removeFirst()
+    }
+    func coreTicks() -> [CPUTicks] { cores }
+    func coreLayout() -> CoreLayout? { layout }
+    func processTimes() -> [Int32: ProcessTimes] {
+        processCalls += 1
+        return processes
+    }
+    func memoryPages() -> MemoryPages? { pages }
+    func swap() -> Swap? { swapValue }
+    func memoryPressure() -> MemoryPressure { pressure }
+    func gpu() -> GPUReading? { gpuReading }
+    func diskBytes() -> DiskBytes { disk }
+    func volumes() -> [Volume] {
+        volumeCalls += 1
+        return volumeList
+    }
+    func netBytes() -> NetBytes { net }
+    func networkDetails() -> NetworkDetails? { details }
+    func battery() -> Battery? { batteryValue }
+}
+
+@MainActor @Test func ratesUseMeasuredElapsedTime() {
+    let reader = FakeReader()
+    let monitor = Monitor(settings: makeSettings(), reader: reader)
+    reader.net = NetBytes(received: 0, sent: 0)
+    monitor.sample(elapsed: 5)
+    reader.net = NetBytes(received: 1_000, sent: 500)
+    monitor.sample(elapsed: 1)
+    #expect(monitor.download == 1_000)
+    #expect(monitor.upload == 500)
+    #expect(monitor.totalReceived == 1_000)
+}
+
+@MainActor @Test func diskRateIsZeroWhenTotalsDropAfterEject() {
+    let reader = FakeReader()
+    let monitor = Monitor(settings: makeSettings(), reader: reader)
+    reader.disk = DiskBytes(read: 10_000, written: 10_000)
+    monitor.sample(elapsed: 2)
+    reader.disk = DiskBytes(read: 4_000, written: 4_000)
+    monitor.sample(elapsed: 2)
+    #expect(monitor.diskRead == 0)
+    #expect(monitor.diskWrite == 0)
+}
+
+@MainActor @Test func disabledMetricIsNotSampledButKeepsHistory() {
+    let reader = FakeReader()
+    let settings = makeSettings()
+    let monitor = Monitor(settings: settings, reader: reader)
+    reader.ticks = [.init(user: 0, system: 0, idle: 0, nice: 0), .init(user: 10, system: 0, idle: 10, nice: 0)]
+    monitor.sample(elapsed: 1)
+    monitor.sample(elapsed: 1)
+    #expect(monitor.cpuHistory.values.count == 1)
+    settings.setEnabled(false, for: .cpu)
+    let calls = reader.cpuTickCalls
+    monitor.sample(elapsed: 1)
+    #expect(reader.cpuTickCalls == calls)
+    #expect(monitor.cpuHistory.values.count == 1)
+}
+
+@MainActor @Test func gpuWithoutStatsRecordsNoHistory() {
+    let reader = FakeReader()
+    reader.gpuReading = GPUReading(name: "Intel", stats: nil)
+    let monitor = Monitor(settings: makeSettings(), reader: reader)
+    monitor.sample(elapsed: 1)
+    #expect(monitor.gpu?.stats == nil)
+    #expect(monitor.gpuHistory.values.isEmpty)
+}
+
+@MainActor @Test func detailsOnlyReadWhileOpen() {
+    let reader = FakeReader()
+    let monitor = Monitor(settings: makeSettings(), reader: reader)
+    monitor.sample(elapsed: 1)
+    #expect(reader.processCalls == 0)
+    monitor.detailMetrics = [.cpu]
+    monitor.sample(elapsed: 1)
+    #expect(reader.processCalls == 1)
+}
+
+@MainActor @Test func historiesAreCappedAtHistoryLength() {
+    let reader = FakeReader()
+    let monitor = Monitor(settings: makeSettings(), reader: reader)
+    reader.ticks = (0..<131).map { CPUTicks(user: UInt64($0) * 10, system: 0, idle: UInt64($0) * 10, nice: 0) }
+    for _ in 0..<131 { monitor.sample(elapsed: 1) }
+    #expect(monitor.cpuHistory.values.count == Monitor.historyLength)
+    #expect(monitor.cpuHistory.values.allSatisfy { $0 == 0.5 })
+}
+
+@MainActor @Test func volumesReadOnFirstSampleThenThrottled() {
+    let reader = FakeReader()
+    let monitor = Monitor(settings: makeSettings(), reader: reader)
+    monitor.sample(elapsed: 1)
+    monitor.sample(elapsed: 1)
+    #expect(reader.volumeCalls == 1)
+    monitor.sample(elapsed: 30)
+    #expect(reader.volumeCalls == 2)
+    monitor.refreshVolumes()
+    #expect(reader.volumeCalls == 3)
+}

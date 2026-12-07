@@ -3,6 +3,15 @@ import MenuStatsCore
 import Observation
 import SwiftUI
 
+/// Hosting view that handles the click that also activates the window.
+private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class FirstMouseHostingController<Content: View>: NSHostingController<Content> {
+    override func loadView() { view = FirstMouseHostingView(rootView: rootView) }
+}
+
 @MainActor
 final class StatusBarController: NSObject, NSPopoverDelegate {
     private let monitor: Monitor
@@ -109,7 +118,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         let popover = NSPopover()
         popover.behavior = .transient
         popover.delegate = self
-        let hosting = NSHostingController(
+        let hosting = FirstMouseHostingController(
             // Top-aligned, so any overflow clips the bottom and never hides the header.
             rootView: AnyView(content(for: metric).frame(maxHeight: .infinity, alignment: .top))
         )
@@ -122,9 +131,10 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         // Detail data the layout depends on must exist before the size is measured.
         if metric == .disk { monitor.refreshVolumes() }
         popover.contentSize = fittingSize(for: metric, anchor: sender)
-        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-        if metric == .disk { trackVolumes(popover: popover, anchor: sender) }
         NSApp.activate()
+        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+        if metric == .disk { trackVolumes(popover: popover, anchor: sender) }
         updateDetail()
     }
 

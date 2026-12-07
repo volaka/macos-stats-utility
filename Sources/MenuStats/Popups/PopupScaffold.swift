@@ -55,11 +55,27 @@ struct PopupScaffold<Detail: View>: View {
             Button(action: openSettings) {
                 Label("Settings\u{2026}", systemImage: "gearshape")
             }
-            .buttonStyle(.glass)
+            .buttonStyle(FooterButtonStyle())
             Spacer()
             Button("Quit") { NSApplication.shared.terminate(nil) }
                 .keyboardShortcut("q")
-                .buttonStyle(.glass)
+                .buttonStyle(FooterButtonStyle())
         }
+    }
+}
+
+/// Explicit colours so the footer buttons never take the dimmed look of an inactive window.
+struct FooterButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body)
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(
+                Capsule().fill(Color.primary.opacity(configuration.isPressed ? 0.22 : 0.10))
+            )
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+            .contentShape(Capsule())
     }
 }

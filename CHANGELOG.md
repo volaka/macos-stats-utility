@@ -20,6 +20,8 @@ All notable changes to MenuStats are documented here. The format follows
   External drives appear while connected.
 - Network popup: download and upload, interface, local IP address and totals since launch.
 - Settings window: choose which items show, and an update interval of 1 s, 2 s or 5 s.
+- Graph history survives a restart. It is stored on your Mac and kept for 1 hour, 1 day (default) or
+  7 days.
 - `MenuStats --version` and `MenuStats --settings`.
 - Homebrew install of a prebuilt universal app: `brew install volaka/tap/menustats`, with
   `brew services` to run at login.

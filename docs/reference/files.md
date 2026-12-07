@@ -9,7 +9,49 @@
 | `$(brew --prefix)/var/log/menustats.log` | Output of the app when started with `brew services`. Output and errors go to the same file |
 | `~/Library/Preferences/com.volaka.menustats.plist` | Saved settings. See [Settings](settings.md#saved-preferences) |
 
+## Files MenuStats writes
+
+| Path | What it is |
+|---|---|
+| `~/Library/Application Support/MenuStats/history.sqlite` | Graph history. See [History database](#history-database) |
+
 The release zip holds `MenuStats.app` and `LICENSE` side by side.
+
+## History database
+
+`history.sqlite` is an SQLite database in WAL mode, so `history.sqlite-wal` and `history.sqlite-shm`
+may sit next to it. This is schema version 1.
+
+| Table | Columns | Holds |
+|---|---|---|
+| `samples` | `series TEXT NOT NULL`, `ts REAL NOT NULL`, `value REAL NOT NULL`. Indexed on `(series, ts)` | One row per sample. `ts` is Unix time in seconds |
+| `meta` | `key TEXT PRIMARY KEY`, `value TEXT NOT NULL` | `schema_version` = `1` |
+
+| Series | Value | Unit |
+|---|---|---|
+| `cpu` | Total CPU load | Fraction, 0 to 1 |
+| `gpu` | GPU utilization | Fraction, 0 to 1 |
+| `memory` | Memory used | Fraction, 0 to 1 |
+| `disk.read` | Read speed | Bytes per second |
+| `disk.write` | Write speed | Bytes per second |
+| `net.down` | Download speed | Bytes per second |
+| `net.up` | Upload speed | Bytes per second |
+| `battery` | Battery charge | Fraction, 0 to 1 |
+
+Only items that are being sampled add rows.
+
+Samples are written every 30 seconds and when MenuStats quits. At launch the graphs are refilled with
+the stored samples that are still inside the graph window, which is 120 times the update interval.
+
+If the file is damaged or has another schema version, MenuStats renames it to
+`history.sqlite.corrupt-<timestamp>` and starts a new one. If the database cannot be opened or written,
+history is kept in memory only.
+
+To delete the history, quit MenuStats and remove the folder:
+
+```bash
+rm -r ~/Library/Application\ Support/MenuStats
+```
 
 ## Commands
 

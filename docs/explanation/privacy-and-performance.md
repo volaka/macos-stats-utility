@@ -13,8 +13,11 @@ registry entry.
 The Top processes list shows process names and CPU use. It stays on your Mac and is read only while
 the CPU popup is open.
 
-The only thing MenuStats saves is the settings in `com.volaka.menustats`. It keeps graph history in memory
-only, and the history is gone when the app quits.
+MenuStats saves two things: the settings in `com.volaka.menustats`, and the graph history in
+`~/Library/Application Support/MenuStats`. The history holds only the numbers behind the graphs, with
+the time of each. It never leaves your Mac, and it is deleted after the period you choose in
+[Settings](../reference/settings.md), 1 day by default. See
+[History database](../reference/files.md#history-database).
 
 ## Performance
 
@@ -25,7 +28,9 @@ MenuStats keeps the cost low in these ways:
 - One timer drives all sampling.
 - Only items that are shown are sampled.
 - The costly extras, which are per-core load and top processes, run only while the CPU popup is open.
-- Each graph keeps 120 samples and no more.
+- Each graph keeps 120 samples in memory and no more.
+- History is written to disk in one batch every 30 seconds, not on every sample. A crash loses at most
+  about the last 30 seconds.
 - The volume list refreshes on each sample and when a drive is mounted or ejected.
 
 If you want it lighter still, choose the **5 s** interval or turn off items you do not use.

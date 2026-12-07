@@ -34,11 +34,12 @@ Remove the link in Applications if you made one:
 rm /Applications/MenuStats.app
 ```
 
-## Remove saved settings and logs
+## Remove saved settings, history and logs
 
-Uninstalling leaves your settings and the log file behind. To remove them:
+Uninstalling leaves your settings, the graph history and the log file behind. To remove them:
 
 ```bash
 defaults delete com.volaka.menustats
+rm -r ~/Library/Application\ Support/MenuStats
 rm "$(brew --prefix)/var/log/menustats.log"
 ```

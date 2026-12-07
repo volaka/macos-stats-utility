@@ -29,13 +29,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: StatusBarController?
     private var settingsWindow: NSWindow?
     private var observers: [any NSObjectProtocol] = []
+    private var terminateSignal: (any DispatchSourceSignal)?
+    private var isAwaitingTerminate = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         var available = Set(Metric.allCases)
         if Stats.battery(from: Stats.readBatteryProperties()) == nil { available.remove(.battery) }
         let settings = AppSettings(available: available)
-        let monitor = Monitor(settings: settings)
+        let monitor = Monitor(settings: settings, store: HistoryStore(url: HistoryStore.defaultURL))
         monitor.start()
+        handleTerminateSignal()
         self.settings = settings
         self.monitor = monitor
         controller = StatusBarController(
@@ -60,6 +63,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { monitor.refreshVolumes() }
             })
         }
+    }
+
+    /// Quit waits for the buffered history to reach the disk, but never longer than 2 s.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let monitor else { return .terminateNow }
+        guard !isAwaitingTerminate else { return .terminateLater }
+        isAwaitingTerminate = true
+        // A run loop timer fires even when the main queue cannot drain.
+        let timeout = Timer(timeInterval: 2, repeats: false) { _ in
+            MainActor.assumeIsolated { NSApp.reply(toApplicationShouldTerminate: true) }
+        }
+        RunLoop.main.add(timeout, forMode: .common)
+        Task {
+            await monitor.flushHistory()
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    /// `kill` and `brew services stop` send SIGTERM, which skips AppKit termination by default.
+    private func handleTerminateSignal() {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler {
+            // `terminate` spins a nested run loop while it waits for the reply. Calling it from this
+            // main-queue block would keep the queue, and so the flush, from running.
+            RunLoop.main.perform(inModes: [.common]) {
+                MainActor.assumeIsolated { NSApp.terminate(nil) }
+            }
+        }
+        source.resume()
+        terminateSignal = source
     }
 
     func openSettings() {

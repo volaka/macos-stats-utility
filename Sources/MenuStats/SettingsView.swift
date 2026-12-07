@@ -37,6 +37,19 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("History").font(.headline)
+                Picker("History", selection: $settings.retention) {
+                    ForEach(Array(zip(AppSettings.allowedRetentions, ["1 hour", "1 day", "7 days"])), id: \.0) {
+                        Text($0.1).tag($0.0)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Text("Graph history is kept on this Mac for this long.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             Divider()
             HStack {
                 Text("MenuStats \(version)").foregroundStyle(.secondary)

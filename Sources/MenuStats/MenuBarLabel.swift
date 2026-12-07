@@ -18,7 +18,7 @@ struct MenuBarLabel: View {
                 }
                 .font(.system(size: 9).monospacedDigit())
             } else {
-                reserved(value, widest: "100%")
+                reserved(monitor.labelValue(for: metric), widest: "100%")
                     .font(.system(size: 13).monospacedDigit())
             }
         }
@@ -38,22 +38,6 @@ struct MenuBarLabel: View {
 
     private var symbol: String {
         metric == .battery ? monitor.battery?.symbol ?? metric.symbol : metric.symbol
-    }
-
-    private var memoryFraction: Double? {
-        monitor.memoryTotal == 0 ? nil : Double(monitor.memory.used) / Double(monitor.memoryTotal)
-    }
-
-    private var value: String {
-        switch metric {
-        case .cpu: Format.labelPercent(monitor.cpu.total)
-        case .gpu: Format.labelPercent(monitor.gpu?.stats?.utilization)
-        case .memory:
-            Format.labelPercent(memoryFraction)
-        case .disk: Format.labelPercent(monitor.startupVolume?.fraction)
-        case .network: ""
-        case .battery: Format.labelPercent(monitor.battery?.charge)
-        }
     }
 }
 

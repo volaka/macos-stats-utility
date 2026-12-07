@@ -4,7 +4,7 @@ MenuStats is a macOS menu bar app that shows how busy your Mac is. Each of CPU, 
 disk and network gets its own menu bar item with a live number. Click an item to open a popup
 with a history graph and a few details.
 
-<!-- screenshot: images/menubar.png -->
+![The MenuStats items in the menu bar](images/menubar.png){ width="428" }
 
 ## What it does
 

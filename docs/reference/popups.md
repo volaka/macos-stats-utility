@@ -14,7 +14,7 @@ Move the pointer over a graph to see the value at that point and its age, for ex
 The age is worked out from the sample's position and the current interval. It is approximate for
 samples restored from an earlier run, or taken at another interval.
 
-<!-- screenshot: images/cpu-popup.png -->
+![The CPU popup](../images/cpu-popup.png){ width="400" }
 
 ## CPU
 
@@ -35,7 +35,7 @@ you open it. Top processes lists only processes your user account can read.
 
 The header shows GPU utilization.
 
-<!-- screenshot: images/gpu-popup.png -->
+![The GPU popup](../images/gpu-popup.png){ width="400" }
 
 | Row | Meaning | Source |
 |---|---|---|
@@ -50,7 +50,7 @@ available on this Mac."
 
 The header shows memory used and installed memory, for example `18.2 GB / 36.0 GB`.
 
-<!-- screenshot: images/memory-popup.png -->
+![The Memory popup](../images/memory-popup.png){ width="400" }
 
 | Row | Meaning |
 |---|---|
@@ -68,7 +68,7 @@ Sizes in this popup use binary units (1 GB is 1024³ bytes).
 
 The header shows how full the startup volume is.
 
-<!-- screenshot: images/disk-popup.png -->
+![The Disk popup](../images/disk-popup.png){ width="400" }
 
 | Row | Meaning | Source |
 |---|---|---|
@@ -84,7 +84,7 @@ holds for them, without asking the server. Read and Write cover internal drives 
 
 The header shows upload and download speed.
 
-<!-- screenshot: images/network-popup.png -->
+![The Network popup](../images/network-popup.png){ width="400" }
 
 | Row | Meaning | Source |
 |---|---|---|

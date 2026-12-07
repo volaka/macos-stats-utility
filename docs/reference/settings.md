@@ -2,7 +2,7 @@
 
 Open Settings from the **Settings…** button in any popup. Only one Settings window opens at a time.
 
-<!-- screenshot: images/settings.png -->
+![The MenuStats Settings window](../images/settings.png){ width="400" }
 
 | Control | Values | Default |
 |---|---|---|

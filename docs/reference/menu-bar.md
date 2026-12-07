@@ -3,7 +3,7 @@
 MenuStats shows one item per metric. Each item is an icon and a value in a fixed-width label, so the
 item does not change width as the numbers change. Click an item to open its [popup](popups.md).
 
-<!-- screenshot: images/menubar.png -->
+![The MenuStats items in the menu bar](../images/menubar.png){ width="428" }
 
 Items appear in this order, left to right.
 

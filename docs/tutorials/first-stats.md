@@ -35,14 +35,14 @@ Look at the right side of your menu bar. MenuStats has no Dock icon and no main 
 You should see five items from left to right: CPU, GPU, Memory, Disk and Network. Each shows
 an icon and a live number.
 
-<!-- screenshot: images/menubar.png -->
+![The MenuStats items in the menu bar](../images/menubar.png){ width="428" }
 
 ## 4. Open a popup
 
 Click the CPU item. A popup opens with a graph of recent load, the User, System and Idle
 percentages, the load on each core and the five busiest processes.
 
-<!-- screenshot: images/cpu-popup.png -->
+![The CPU popup](../images/cpu-popup.png){ width="400" }
 
 Move the pointer over the graph. A label shows the value at that point and how long ago it was.
 Click anywhere outside the popup to close it. Click another item to open its popup instead.
@@ -55,7 +55,7 @@ it appears in the list within a moment.
 Click any item, then **Settings…**. In the **Menu bar items** list, turn **GPU** off and
 **Battery** on if your Mac has a battery. The items change straight away.
 
-<!-- screenshot: images/settings.png -->
+![The MenuStats Settings window](../images/settings.png){ width="400" }
 
 Under **Update interval**, choose **5 s** to make the numbers change more slowly.
 Set it back to **2 s** when you are done.

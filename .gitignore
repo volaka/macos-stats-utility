@@ -1,2 +1,12 @@
 .build/
 build/
+*.zip
+*.sha256
+MenuStats.app
+site/
+.cache/
+.venv/
+.DS_Store
+.claude/
+.idea/
+.vscode/

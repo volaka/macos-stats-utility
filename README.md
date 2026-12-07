@@ -26,6 +26,6 @@ just run      # rebuild and (re)start the app
 just clean    # remove build output
 ```
 
-Without `just`, use `swift test` and `./scripts/bundle.sh`, then `open build/MenuStats.app`.
+Without `just`, use `swift test` and `./scripts/build-app.sh "$PWD/build/MenuStats.app"`, then `open build/MenuStats.app`.
 
 The app is ad-hoc signed for local use and isn't notarized.

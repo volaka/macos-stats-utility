@@ -1,4 +1,4 @@
-public struct History {
+public struct History: Equatable, Sendable {
     public let limit: Int
     public private(set) var values: [Double] = []
 

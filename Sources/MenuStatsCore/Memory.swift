@@ -1,6 +1,6 @@
 import Darwin
 
-public struct MemoryPages {
+public struct MemoryPages: Equatable, Sendable {
     public var `internal`: UInt64
     public var purgeable: UInt64
     public var wired: UInt64

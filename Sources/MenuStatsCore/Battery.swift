@@ -1,7 +1,7 @@
 import Foundation
 import IOKit
 
-public struct Battery {
+public struct Battery: Equatable, Sendable {
     public var charge: Double
     public var isCharging: Bool
     public var isPluggedIn: Bool

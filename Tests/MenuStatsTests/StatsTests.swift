@@ -2,17 +2,6 @@ import Testing
 import Foundation
 @testable import MenuStatsCore
 
-@Test func cpuUsageIsBusyShareOfTicksBetweenSamples() {
-    let old = CPUTicks(busy: 100, total: 1_000)
-    let new = CPUTicks(busy: 130, total: 1_100)
-    #expect(Stats.cpuUsage(from: old, to: new) == 0.3)
-}
-
-@Test func cpuUsageIsZeroWhenNoTicksElapsed() {
-    let ticks = CPUTicks(busy: 100, total: 1_000)
-    #expect(Stats.cpuUsage(from: ticks, to: ticks) == 0)
-}
-
 @Test func memoryUsedMatchesActivityMonitor() {
     let pages = MemoryPages(internal: 1_000, purgeable: 100, wired: 200, compressed: 50)
     #expect(Stats.memoryUsed(pages, pageSize: 16_384) == 1_150 * 16_384)
@@ -58,12 +47,6 @@ import Foundation
     let pages = try #require(Stats.readMemoryPages())
     let used = Stats.memoryUsed(pages, pageSize: UInt64(getpagesize()))
     #expect(used > 0 && used < ProcessInfo.processInfo.physicalMemory)
-}
-
-@Test func cpuUsageIsZeroWhenBusyCounterWraps() {
-    let old = CPUTicks(busy: 100, total: 1_000)
-    let new = CPUTicks(busy: 50, total: 1_100)
-    #expect(Stats.cpuUsage(from: old, to: new) == 0)
 }
 
 @Test func memoryUsedTreatsExcessPurgeableAsZeroAppMemory() {

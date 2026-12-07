@@ -1,6 +1,6 @@
 import Darwin
 
-public struct NetBytes {
+public struct NetBytes: Equatable, Sendable {
     public var received: UInt64
     public var sent: UInt64
 

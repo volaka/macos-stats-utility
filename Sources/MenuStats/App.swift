@@ -170,7 +170,7 @@ final class Monitor {
 
         if let ticks = Stats.readCPUTicks() {
             if let lastTicks {
-                cpu = Stats.cpuUsage(from: lastTicks, to: ticks)
+                cpu = Stats.cpuLoad(from: lastTicks, to: ticks).total
                 cpuHistory.append(cpu)
             }
             lastTicks = ticks

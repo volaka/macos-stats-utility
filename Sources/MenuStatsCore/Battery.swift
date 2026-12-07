@@ -5,11 +5,13 @@ public struct Battery: Equatable, Sendable {
     public var charge: Double
     public var isCharging: Bool
     public var isPluggedIn: Bool
-    public var health: Double
-    public var cycles: Int
-    public var temperature: Double
+    public var health: Double?
+    public var cycles: Int?
+    public var temperature: Double?
 
-    public init(charge: Double, isCharging: Bool, isPluggedIn: Bool, health: Double, cycles: Int, temperature: Double) {
+    public init(
+        charge: Double, isCharging: Bool, isPluggedIn: Bool, health: Double?, cycles: Int?, temperature: Double?
+    ) {
         self.charge = charge
         self.isCharging = isCharging
         self.isPluggedIn = isPluggedIn
@@ -26,26 +28,49 @@ public struct Battery: Equatable, Sendable {
 }
 
 extension Stats {
+    /// Only the charge level is required. Newer macOS keeps some keys inside `BatteryData`.
     /// Health uses the raw capacities because `MaxCapacity` is always 100 on Apple Silicon.
     public static func battery(from properties: [String: Any]) -> Battery? {
-        guard let current = properties["CurrentCapacity"] as? Int,
-              let max = properties["MaxCapacity"] as? Int, max > 0,
-              let rawMax = properties["AppleRawMaxCapacity"] as? Int,
-              let design = properties["DesignCapacity"] as? Int, design > 0
+        let nested = properties["BatteryData"] as? [String: Any]
+        func value<T>(_ key: String) -> T? { properties[key] as? T ?? nested?[key] as? T }
+
+        guard let current: Int = value("CurrentCapacity"),
+              let max: Int = value("MaxCapacity"), max > 0
         else { return nil }
+
+        var health: Double?
+        if let rawMax: Int = value("AppleRawMaxCapacity"), let design: Int = value("DesignCapacity"), design > 0 {
+            health = Double(rawMax) / Double(design)
+        }
+        let centidegrees: Int? = value("Temperature")
 
         return Battery(
             charge: Double(current) / Double(max),
-            isCharging: properties["IsCharging"] as? Bool ?? false,
-            isPluggedIn: properties["ExternalConnected"] as? Bool ?? false,
-            health: Double(rawMax) / Double(design),
-            cycles: properties["CycleCount"] as? Int ?? 0,
-            temperature: Double(properties["Temperature"] as? Int ?? 0) / 100
+            isCharging: value("IsCharging") ?? false,
+            isPluggedIn: value("ExternalConnected") ?? false,
+            health: health,
+            cycles: value("CycleCount"),
+            temperature: centidegrees.map { Double($0) / 100 }
         )
     }
 
+    /// macOS 27 publishes the temperature only on the battery's `AppleSmartBatteryPack` child.
+    static func addingBatteryPack(_ pack: [String: Any], to properties: [String: Any]) -> [String: Any] {
+        let own = properties["BatteryData"] as? [String: Any] ?? [:]
+        var merged = properties
+        merged["BatteryData"] = own.merging(pack) { kept, _ in kept }
+        return merged
+    }
+
     public static func readBatteryProperties() -> [String: Any] {
-        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        let battery = registryProperties(ofClass: "AppleSmartBattery")
+        guard !battery.isEmpty else { return [:] }
+        let pack = registryProperties(ofClass: "AppleSmartBatteryPack")["BatteryData"] as? [String: Any]
+        return addingBatteryPack(pack ?? [:], to: battery)
+    }
+
+    private static func registryProperties(ofClass name: String) -> [String: Any] {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(name))
         guard service != 0 else { return [:] }
         defer { IOObjectRelease(service) }
 

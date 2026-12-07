@@ -15,9 +15,9 @@ struct BatteryPopup: View {
                 if let battery = monitor.battery {
                     DetailRow(label: "Charge", value: Format.percent(battery.charge))
                     DetailRow(label: "State", value: state(battery))
-                    DetailRow(label: "Health", value: Format.percent(battery.health))
-                    DetailRow(label: "Cycles", value: "\(battery.cycles)")
-                    DetailRow(label: "Temperature", value: String(format: "%.1f \u{00B0}C", battery.temperature))
+                    DetailRow(label: "Health", value: Format.labelPercent(battery.health))
+                    DetailRow(label: "Cycles", value: battery.cycles.map(String.init) ?? "\u{2014}")
+                    DetailRow(label: "Temperature", value: Format.temperature(battery.temperature))
                 } else {
                     Text("No battery found.").font(.callout).foregroundStyle(.secondary)
                 }

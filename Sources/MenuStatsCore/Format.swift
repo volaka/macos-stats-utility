@@ -30,9 +30,14 @@ public enum Format {
         "\(Int((fraction * 100).rounded()))%"
     }
 
-    /// Menu bar value: whole percent, or an em dash when unavailable.
+    /// Whole percent, or an em dash when unavailable.
     public static func labelPercent(_ fraction: Double?) -> String {
         fraction.map(percent) ?? "\u{2014}"
+    }
+
+    /// Degrees Celsius with one decimal, or an em dash when unavailable.
+    public static func temperature(_ celsius: Double?) -> String {
+        celsius.map { String(format: "%.1f \u{00B0}C", $0) } ?? "\u{2014}"
     }
 
     /// Age of a sample, e.g. "now", "12s ago", "2m 5s ago".

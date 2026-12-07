@@ -105,5 +105,5 @@ Available only on a Mac with a battery, and only when its item is turned on. The
 | Cycles | Charge cycle count |
 | Temperature | Battery temperature in °C |
 
-The values come from the battery's entry in the system registry. If no battery is found, the popup
-says "No battery found."
+The values come from the battery's entry in the system registry. A value the system does not report
+shows as `—`. If no battery is found, the popup says "No battery found."

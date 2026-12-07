@@ -37,3 +37,8 @@ import Testing
     #expect(Format.labelPercent(nil) == "\u{2014}")
     #expect(Format.labelPercent(0.234) == "23%")
 }
+
+@Test func temperatureShowsOneDecimalOrADash() {
+    #expect(Format.temperature(31.07) == "31.1 \u{00B0}C")
+    #expect(Format.temperature(nil) == "\u{2014}")
+}

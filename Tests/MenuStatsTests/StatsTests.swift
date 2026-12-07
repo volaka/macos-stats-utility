@@ -25,13 +25,76 @@ import Foundation
     #expect(battery.charge == 0.87)
     #expect(battery.isCharging)
     #expect(battery.isPluggedIn)
-    #expect(abs(battery.health - 0.837) < 0.001)
+    #expect(abs(try #require(battery.health) - 0.837) < 0.001)
     #expect(battery.cycles == 180)
     #expect(battery.temperature == 31.07)
 }
 
+/// The shape of `AppleSmartBattery` on macOS 27: capacities only inside `BatteryData`.
+@Test func batteryIsParsedFromNestedBatteryData() throws {
+    let properties: [String: Any] = [
+        "CurrentCapacity": 62, "MaxCapacity": 100, "IsCharging": true, "ExternalConnected": true,
+        "CycleCount": 186,
+        "BatteryData": [
+            "CurrentCapacity": 62, "MaxCapacity": 100,
+            "AppleRawMaxCapacity": 4_986, "DesignCapacity": 6_249, "Temperature": 3_200
+        ]
+    ]
+    let battery = try #require(Stats.battery(from: properties))
+    #expect(battery.charge == 0.62)
+    #expect(battery.isCharging)
+    #expect(battery.isPluggedIn)
+    #expect(abs(try #require(battery.health) - 0.798) < 0.001)
+    #expect(battery.cycles == 186)
+    #expect(battery.temperature == 32)
+}
+
+@Test func batteryPrefersTopLevelValues() {
+    let properties: [String: Any] = [
+        "CurrentCapacity": 50, "MaxCapacity": 100,
+        "BatteryData": ["CurrentCapacity": 10, "MaxCapacity": 100]
+    ]
+    #expect(Stats.battery(from: properties)?.charge == 0.5)
+}
+
+@Test func batteryWithOnlyAChargeLevelIsStillShown() throws {
+    let battery = try #require(Stats.battery(from: ["CurrentCapacity": 40, "MaxCapacity": 100]))
+    #expect(battery.charge == 0.4)
+    #expect(battery.health == nil)
+    #expect(battery.cycles == nil)
+    #expect(battery.temperature == nil)
+}
+
+@Test func batteryHealthIsMissingWhenDesignCapacityIsZero() throws {
+    let properties: [String: Any] = [
+        "CurrentCapacity": 40, "MaxCapacity": 100, "AppleRawMaxCapacity": 5_000, "DesignCapacity": 0
+    ]
+    #expect(try #require(Stats.battery(from: properties)).health == nil)
+}
+
 @Test func batteryIsNilWithoutBatteryProperties() {
     #expect(Stats.battery(from: [:]) == nil)
+    #expect(Stats.battery(from: ["BatteryData": ["DesignCapacity": 6_249]]) == nil)
+    #expect(Stats.battery(from: ["CurrentCapacity": 40, "MaxCapacity": 0]) == nil)
+}
+
+@Test func batteryPackFillsOnlyWhatBatteryDataLacks() throws {
+    let merged = Stats.addingBatteryPack(
+        ["Temperature": 3_200, "DesignCapacity": 1],
+        to: ["CurrentCapacity": 40, "MaxCapacity": 100,
+             "BatteryData": ["AppleRawMaxCapacity": 5_000, "DesignCapacity": 10_000]]
+    )
+    let battery = try #require(Stats.battery(from: merged))
+    #expect(battery.temperature == 32)
+    #expect(battery.health == 0.5)
+}
+
+@Test(.enabled(if: !Stats.readBatteryProperties().isEmpty))
+func liveBatteryIsReadable() throws {
+    let battery = try #require(Stats.battery(from: Stats.readBatteryProperties()))
+    #expect((0...1).contains(battery.charge))
+    if let health = battery.health { #expect((0.3...1.2).contains(health)) }
+    if let temperature = battery.temperature { #expect((0.0...80).contains(temperature)) }
 }
 
 @Test func historyKeepsOnlyTheNewestValues() {

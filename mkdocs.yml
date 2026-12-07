@@ -1,0 +1,77 @@
+site_name: MenuStats
+site_description: A macOS menu bar app with live CPU, GPU, memory, disk and network graphs.
+site_url: https://volaka.github.io/macos-stats-utility/
+repo_url: https://github.com/volaka/macos-stats-utility
+repo_name: volaka/macos-stats-utility
+edit_uri: edit/main/docs/
+
+copyright: !ENV [DOCS_RELEASE_NOTE, ""]
+
+exclude_docs: |
+  superpowers/
+
+theme:
+  name: material
+  variant: modern
+  logo: images/logo.png
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.footer
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: lucide/moon
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: lucide/sun
+        name: Switch to light mode
+
+extra_css:
+  - stylesheets/family.css
+  - stylesheets/accent.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.keys
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Home: index.md
+  - Tutorials:
+      - Install and see your first stats: tutorials/first-stats.md
+  - How-to guides:
+      - Choose which items show: how-to/choose-items.md
+      - Change the update interval: how-to/change-interval.md
+      - Run at login: how-to/run-at-login.md
+      - See external drives: how-to/external-drives.md
+      - Update or uninstall: how-to/update-or-uninstall.md
+      - Troubleshoot: how-to/troubleshoot.md
+  - Reference:
+      - Menu bar items: reference/menu-bar.md
+      - Popups: reference/popups.md
+      - Settings: reference/settings.md
+      - Files and commands: reference/files.md
+  - Explanation:
+      - How the numbers are measured: explanation/how-numbers-are-measured.md
+      - Privacy and performance: explanation/privacy-and-performance.md
+
+validation:
+  anchors: warn

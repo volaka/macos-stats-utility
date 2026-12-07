@@ -1,0 +1,7 @@
+[data-md-color-scheme="default"] {
+  --family-accent: #0f6e6e;
+}
+
+[data-md-color-scheme="slate"] {
+  --family-accent: #5cc8c8;
+}

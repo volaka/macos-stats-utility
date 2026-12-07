@@ -1,5 +1,5 @@
 import Testing
-@testable import MenuStats
+@testable import MenuStatsCore
 
 @Test func bytesUseDecimalUnits() {
     #expect(Format.bytes(512) == "512 B")
@@ -21,4 +21,28 @@ import Testing
 
 @Test func bytesMoveToNextUnitWhenRoundingReachesIt() {
     #expect(Format.bytes(999_960) == "1.0 MB")
+}
+
+@Test func versionIsSemantic() {
+    #expect(AppVersion.current.split(separator: ".").count == 3)
+}
+
+@Test func agoDescribesSampleAge() {
+    #expect(Format.ago(seconds: 0) == "now")
+    #expect(Format.ago(seconds: 12) == "12s ago")
+    #expect(Format.ago(seconds: 125) == "2m 5s ago")
+}
+
+@Test func labelPercentHandlesMissingValue() {
+    #expect(Format.labelPercent(nil) == "\u{2014}")
+    #expect(Format.labelPercent(0.234) == "23%")
+}
+
+@Test func temperatureShowsOneDecimalOrADash() {
+    #expect(Format.temperature(31.07) == "31.1 \u{00B0}C")
+    #expect(Format.temperature(nil) == "\u{2014}")
+}
+
+@MainActor @Test func retentionPeriodsReadAsHoursOrDays() {
+    #expect(Settings.allowedRetentions.map { Format.period(seconds: $0) } == ["1 hour", "1 day", "7 days"])
 }

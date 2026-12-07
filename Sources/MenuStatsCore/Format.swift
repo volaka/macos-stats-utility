@@ -29,4 +29,17 @@ public enum Format {
     public static func percent(_ fraction: Double) -> String {
         "\(Int((fraction * 100).rounded()))%"
     }
+
+    /// Menu bar value: whole percent, or an em dash when unavailable.
+    public static func labelPercent(_ fraction: Double?) -> String {
+        fraction.map(percent) ?? "\u{2014}"
+    }
+
+    /// Age of a sample, e.g. "now", "12s ago", "2m 5s ago".
+    public static func ago(seconds: Double) -> String {
+        let total = Int(max(seconds, 0).rounded())
+        if total == 0 { return "now" }
+        if total < 60 { return "\(total)s ago" }
+        return "\(total / 60)m \(total % 60)s ago"
+    }
 }

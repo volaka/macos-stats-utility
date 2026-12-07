@@ -26,3 +26,14 @@ import Testing
 @Test func versionIsSemantic() {
     #expect(AppVersion.current.split(separator: ".").count == 3)
 }
+
+@Test func agoDescribesSampleAge() {
+    #expect(Format.ago(seconds: 0) == "now")
+    #expect(Format.ago(seconds: 12) == "12s ago")
+    #expect(Format.ago(seconds: 125) == "2m 5s ago")
+}
+
+@Test func labelPercentHandlesMissingValue() {
+    #expect(Format.labelPercent(nil) == "\u{2014}")
+    #expect(Format.labelPercent(0.234) == "23%")
+}

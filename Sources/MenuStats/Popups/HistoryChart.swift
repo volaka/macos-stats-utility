@@ -1,0 +1,110 @@
+import Charts
+import MenuStatsCore
+import SwiftUI
+
+/// Smooth area + line history graph with gridlines, optional legend and a hover readout.
+struct HistoryChart: View {
+    struct Series: Identifiable {
+        let name: String
+        let values: [Double]
+        let color: Color
+        var id: String { name }
+    }
+
+    let series: [Series]
+    let maxValue: Double?
+    let format: (Double) -> String
+    let interval: Double
+
+    @State private var hoverIndex: Int?
+
+    private var count: Int { series.map(\.values.count).max() ?? 0 }
+    private var lastIndex: Int { max(count - 1, 0) }
+
+    private var yMax: Double {
+        maxValue ?? max(series.flatMap(\.values).max() ?? 0, 1)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            chart
+            if series.count > 1 { legend }
+        }
+    }
+
+    private var chart: some View {
+        Chart {
+            ForEach(series) { item in
+                ForEach(Array(item.values.enumerated()), id: \.offset) { point in
+                    AreaMark(x: .value("Sample", point.offset), y: .value(item.name, point.element),
+                             series: .value("Series", item.name), stacking: .unstacked)
+                        .interpolationMethod(.catmullRom)
+                        .foregroundStyle(item.color.opacity(0.35).gradient)
+                    LineMark(x: .value("Sample", point.offset), y: .value(item.name, point.element),
+                             series: .value("Series", "line-\(item.name)"))
+                        .interpolationMethod(.catmullRom)
+                        .foregroundStyle(item.color)
+                }
+            }
+            if let index = hoverIndex {
+                RuleMark(x: .value("Sample", index))
+                    .foregroundStyle(.secondary.opacity(0.6))
+                    .annotation(position: .top, spacing: 2, overflowResolution: .init(x: .fit, y: .disabled)) {
+                        Text(readout(at: index))
+                            .font(.caption2.monospacedDigit())
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(.regularMaterial, in: .capsule)
+                    }
+            }
+        }
+        .chartXScale(domain: 0...max(Monitor.historyLength - 1, lastIndex))
+        .chartYScale(domain: 0...yMax)
+        .chartXAxis(.hidden)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: [0, yMax / 2, yMax]) { value in
+                AxisGridLine().foregroundStyle(.secondary.opacity(0.2))
+                AxisValueLabel {
+                    if let number = value.as(Double.self) { Text(format(number)).font(.caption2) }
+                }
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                Rectangle().fill(.clear).contentShape(.rect)
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let location): hoverIndex = index(at: location, proxy: proxy, geometry: geometry)
+                        case .ended: hoverIndex = nil
+                        }
+                    }
+            }
+        }
+        .frame(height: 120)
+    }
+
+    private func index(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) -> Int? {
+        guard !series.allSatisfy(\.values.isEmpty), let frame = proxy.plotFrame else { return nil }
+        let plotX = location.x - geometry[frame].origin.x
+        guard let sample: Double = proxy.value(atX: plotX) else { return nil }
+        return min(max(Int(sample.rounded()), 0), lastIndex)
+    }
+
+    private func readout(at index: Int) -> String {
+        let age = Format.ago(seconds: Double(lastIndex - index) * interval)
+        let values = series.compactMap { item in item.values.indices.contains(index) ? item.values[index] : nil }
+        let text = values.map(format).joined(separator: " / ")
+        return "\(text) \u{00B7} \(age)"
+    }
+
+    private var legend: some View {
+        HStack(spacing: 10) {
+            ForEach(series) { item in
+                HStack(spacing: 4) {
+                    Circle().fill(item.color).frame(width: 7, height: 7)
+                    Text(item.name).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}

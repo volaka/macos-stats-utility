@@ -16,7 +16,7 @@ struct MenuBarLabel: View {
     let content: MenuBarContent
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 2) {
             Image(systemName: content.symbol)
             if metric == .network {
                 VStack(alignment: .leading, spacing: 0) {
@@ -40,7 +40,7 @@ struct MenuBarLabel: View {
     private func reserved(_ text: String, widest: String) -> some View {
         Text(widest)
             .hidden()
-            .overlay(alignment: .trailing) { Text(text) }
+            .overlay(alignment: .leading) { Text(text) }
     }
 
     /// Renders the label to a template image, which the menu bar tints for light, dark and

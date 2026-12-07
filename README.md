@@ -6,7 +6,7 @@ A macOS menu bar app with live CPU, GPU, memory, disk and network graphs. Each m
 
 ## Screenshot
 
-<img src="docs/images/menubar.png" width="428" alt="The MenuStats items in the menu bar">
+<img src="docs/images/menubar.png" width="408" alt="The MenuStats items in the menu bar">
 
 ## Features
 

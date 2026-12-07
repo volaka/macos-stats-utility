@@ -10,6 +10,14 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private let openSettings: () -> Void
     private var items: [Metric: NSStatusItem] = [:]
     private var popovers: [Metric: NSPopover] = [:]
+    private var lastClose: [Metric: Date] = [:]
+
+    /// A transient popover closes on mouse-down, just before the button action fires; a reopen
+    /// that soon after its own close is that same click and must be ignored.
+    static func shouldOpen(lastClose: Date?, now: Date) -> Bool {
+        guard let lastClose else { return true }
+        return now.timeIntervalSince(lastClose) > 0.25
+    }
 
     init(monitor: Monitor, settings: AppSettings, openSettings: @escaping () -> Void) {
         self.monitor = monitor
@@ -56,6 +64,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             ])
             button.target = self
             button.action = #selector(toggle(_:))
+            button.setAccessibilityLabel(metric.title)
             button.identifier = NSUserInterfaceItemIdentifier(metric.rawValue)
         }
         return item
@@ -71,6 +80,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             popover.close()
             return
         }
+        guard Self.shouldOpen(lastClose: lastClose[metric], now: Date()) else { return }
         for other in popovers.values where other.isShown { other.close() }
         let popover = NSPopover()
         popover.behavior = .transient
@@ -85,6 +95,11 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
+        if let closed = notification.object as? NSPopover,
+           let metric = popovers.first(where: { $0.value === closed })?.key {
+            popovers[metric] = nil
+            lastClose[metric] = Date()
+        }
         updateDetail()
     }
 

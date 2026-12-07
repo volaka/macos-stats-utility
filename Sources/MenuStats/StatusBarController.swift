@@ -83,7 +83,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         }
         guard shown[metric] != content else { return }
         shown[metric] = content
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let scale = item.button?.window?.backingScaleFactor ?? 2
         guard let image = MenuBarLabel.image(metric: metric, content: content, scale: scale) else { return }
         item.button?.image = image
         // Keep the item width fixed while its popover is open so the anchor cannot move.
@@ -110,18 +110,53 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.delegate = self
         let hosting = NSHostingController(
-            rootView: popup(for: metric, monitor: monitor, interval: settings.interval, openSettings: openSettings)
+            rootView: AnyView(
+                popup(for: metric, monitor: monitor, interval: settings.interval, openSettings: openSettings))
         )
         // A fixed content size: letting the hosting controller resize the popover after it is
         // shown moved its window away from the status item.
         hosting.sizingOptions = []
         popover.contentViewController = hosting
-        popover.contentSize = hosting.sizeThatFits(in: CGSize(width: 320, height: 10_000))
         popover.animates = false
         popovers[metric] = popover
+        popover.contentSize = fittingSize(of: hosting, anchor: sender)
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        if metric == .disk { trackVolumes(popover: popover, anchor: sender) }
         NSApp.activate()
         updateDetail()
+    }
+
+    /// Content size at the fixed popover width, capped so the popover stays on the item's screen.
+    private func fittingSize(of hosting: NSHostingController<AnyView>, anchor: NSView) -> CGSize {
+        var size = hosting.sizeThatFits(in: CGSize(width: 320, height: 10_000))
+        if let window = anchor.window, let screen = window.screen {
+            // Room between the menu bar item and the bottom of the visible area, minus the arrow.
+            let room = window.frame.minY - screen.visibleFrame.minY - 24
+            size.height = min(size.height, max(room, 200))
+        }
+        return size
+    }
+
+    /// Re-fits the Disk popover when volumes come or go while it is open. The window's top edge
+    /// is pinned, so only the bottom moves.
+    private func trackVolumes(popover: NSPopover, anchor: NSView) {
+        withObservationTracking {
+            _ = monitor.volumes.map(\.id)
+        } onChange: { [weak self, weak popover, weak anchor] in
+            Task { @MainActor in
+                guard let self, let popover, popover.isShown, let anchor,
+                      let hosting = popover.contentViewController as? NSHostingController<AnyView> else { return }
+                // Let SwiftUI lay out the new rows before measuring.
+                try? await Task.sleep(for: .milliseconds(50))
+                let window = popover.contentViewController?.view.window
+                let top = window?.frame.maxY
+                popover.contentSize = self.fittingSize(of: hosting, anchor: anchor)
+                if let window, let top, window.frame.maxY != top {
+                    window.setFrameOrigin(NSPoint(x: window.frame.minX, y: top - window.frame.height))
+                }
+                self.trackVolumes(popover: popover, anchor: anchor)
+            }
+        }
     }
 
     func popoverDidClose(_ notification: Notification) {

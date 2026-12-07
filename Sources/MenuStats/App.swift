@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         if CommandLine.arguments.dropFirst().contains("--settings") { openSettings() }
         // Debug aid for measuring popover placement: `--open cpu` opens that popup after launch.
+        #if DEBUG
         let args = CommandLine.arguments
         if let flag = args.firstIndex(of: "--open"), args.indices.contains(flag + 1),
            let metric = Metric(rawValue: args[flag + 1]) {
@@ -51,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.controller?.open(metric)
             }
         }
+        #endif
 
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {

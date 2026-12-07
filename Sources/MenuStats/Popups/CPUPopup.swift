@@ -29,7 +29,6 @@ struct CPUPopup: View {
             ? Array(repeating: 0, count: ProcessInfo.processInfo.activeProcessorCount) : monitor.coreLoads
         // host_processor_info lists efficiency cores first, then performance cores.
         let split = monitor.coreLayout.map { min($0.efficiency, loads.count) }
-            ?? (monitor.coreLoads.isEmpty ? loads.count / 3 : nil)
         return VStack(alignment: .leading, spacing: 4) {
             DetailHeading("Cores")
             if let split {
@@ -38,17 +37,17 @@ struct CPUPopup: View {
                     coreGroup("Performance", Array(loads[split...]))
                 }
             } else {
-                coreGroup(nil, loads)
+                coreGroup("All cores", loads)
             }
         }
     }
 
-    private func coreGroup(_ title: String?, _ loads: [Double]) -> some View {
+    private func coreGroup(_ title: String, _ loads: [Double]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 2) {
                 ForEach(Array(loads.enumerated()), id: \.offset) { _, load in CoreBar(load: load) }
             }
-            if let title { Text(title).font(.caption2).foregroundStyle(.secondary) }
+            Text(title).font(.caption2).foregroundStyle(.secondary)
         }
     }
 

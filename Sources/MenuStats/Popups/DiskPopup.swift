@@ -17,13 +17,27 @@ struct DiskPopup: View {
                 DetailRow(label: "Read", value: Format.rate(monitor.diskRead))
                 DetailRow(label: "Write", value: Format.rate(monitor.diskWrite))
                 Divider()
-                ForEach(monitor.volumes) { volume in
-                    VolumeRow(volume: volume)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
+                VolumeList(volumes: monitor.volumes)
             }
-            .animation(.default, value: monitor.volumes.map(\.id))
         }
+    }
+}
+
+/// Volume rows, scrolling once they exceed `maxHeight` so the popover never outgrows the screen.
+private struct VolumeList: View {
+    static let maxHeight: CGFloat = 190
+    let volumes: [Volume]
+    @State private var contentHeight: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(volumes) { VolumeRow(volume: $0) }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(contentHeight, Self.maxHeight))
     }
 }
 

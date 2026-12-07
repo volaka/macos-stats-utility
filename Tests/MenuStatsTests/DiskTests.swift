@@ -34,3 +34,21 @@ import Testing
 @Test func readVolumesIncludesStartupVolume() { #expect(Stats.readVolumes().contains { $0.isStartup }) }
 
 @Test func readDiskBytesIsNonZeroOnThisMac() { #expect(Stats.readDiskBytes().read > 0) }
+
+@Test func volumeIgnoresZeroImportantUsageCapacity() {
+    let values = VolumeValues(name: "SSD", total: 1000, availableImportant: 0, available: 854)
+    #expect(Stats.volume(path: "/Volumes/SSD", values: values)?.available == 854)
+}
+
+@Test func volumeIsNilWhenNoAvailableCapacityIsReported() {
+    #expect(Stats.volume(path: "/Volumes/X", values: VolumeValues(name: "X", total: 1000)) == nil)
+    let zero = VolumeValues(name: "X", total: 1000, availableImportant: 0)
+    #expect(Stats.volume(path: "/Volumes/X", values: zero) == nil)
+}
+
+@Test func volumeWithUnknownInternalFlagIsExternal() {
+    let unknown = VolumeValues(name: "Img", total: 100, available: 10)
+    #expect(Stats.volume(path: "/Volumes/Img", values: unknown)?.isInternal == false)
+    let internalDisk = VolumeValues(name: "HD", total: 100, available: 10, isInternal: true)
+    #expect(Stats.volume(path: "/", values: internalDisk)?.isInternal == true)
+}

@@ -110,13 +110,15 @@ extension Stats {
 
     public static func volume(path: String, values: VolumeValues) -> Volume? {
         guard let name = values.name, let total = values.total, total > 0 else { return nil }
-        let available = values.availableImportant.map { Int($0) } ?? values.available ?? 0
+        // Some volumes (exFAT, network mounts) report 0 rather than nil for important-usage capacity.
+        let important = values.availableImportant.flatMap { $0 > 0 ? Int($0) : nil }
+        guard let available = important ?? values.available else { return nil }
         return Volume(
             name: name,
             path: path,
             total: UInt64(total),
             available: UInt64(max(available, 0)),
-            isInternal: values.isInternal ?? false,
+            isInternal: values.isInternal == true,
             isRemovable: values.isRemovable ?? false,
             isStartup: values.isRoot ?? (path == "/")
         )

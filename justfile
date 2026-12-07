@@ -8,8 +8,7 @@ default:
 # Build debug and run the app in the background
 dev:
     swift build 2>&1 | tail -5
-    @pkill -x MenuStats 2>/dev/null || true
-    @sleep 0.3
+    @just kill
     .build/debug/MenuStats &
 
 # Build debug only (no run)
@@ -33,12 +32,12 @@ bundle:
 
 # Rebuild the bundle, restart the app
 run: bundle
-    -pkill -x MenuStats
+    @just kill
     open build/MenuStats.app
 
-# Kill the running app
+# Kill the running app and wait for it to exit: a new copy quits while the old one still runs
 kill:
-    @pkill -x MenuStats 2>/dev/null && echo "Stopped MenuStats" || echo "Not running"
+    @if pkill -x MenuStats; then while pgrep -x MenuStats >/dev/null; do sleep 0.1; done; echo "Stopped MenuStats"; else echo "Not running"; fi
 
 # Remove build output
 clean:

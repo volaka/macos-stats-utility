@@ -14,6 +14,11 @@ enum Main {
             print("MenuStats \(version)")
             exit(0)
         }
+        // Before anything creates a menu bar item or opens the history. The lock lasts until exit.
+        if InstanceLock.acquire(at: InstanceLock.defaultURL) == .heldElsewhere {
+            FileHandle.standardError.write(Data("MenuStats is already running.\n".utf8))
+            exit(0)
+        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

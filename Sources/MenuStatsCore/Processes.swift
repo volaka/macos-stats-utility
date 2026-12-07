@@ -45,8 +45,9 @@ extension Stats {
         let capacity = Int(proc_listallpids(nil, 0))
         guard capacity > 0 else { return [:] }
         var pids = [Int32](repeating: 0, count: capacity + 64)
-        let bytes = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<Int32>.size))
-        guard bytes > 0 else { return [:] }
+        // proc_listallpids returns a PID count, not a byte count.
+        let listed = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<Int32>.size))
+        guard listed > 0 else { return [:] }
 
         var timebase = mach_timebase_info_data_t()
         mach_timebase_info(&timebase)
@@ -55,7 +56,7 @@ extension Stats {
 
         var result: [Int32: ProcessTimes] = [:]
         var nameBuffer = [CChar](repeating: 0, count: 256)
-        for pid in pids.prefix(Int(bytes) / MemoryLayout<Int32>.size) where pid > 0 {
+        for pid in pids.prefix(Int(listed)) where pid > 0 {
             var usage = rusage_info_v4()
             let status = withUnsafeMutablePointer(to: &usage) {
                 $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {

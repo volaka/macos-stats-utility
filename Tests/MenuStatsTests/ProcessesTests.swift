@@ -32,3 +32,11 @@ import Foundation
 @Test func readProcessTimesIncludesThisProcess() {
     #expect(Stats.readProcessTimes()[getpid()] != nil)
 }
+
+@Test func readProcessTimesCoversMostRunningProcesses() {
+    let listed = Int(proc_listallpids(nil, 0))
+    let times = Stats.readProcessTimes()
+    // Some processes are unreadable without privileges, but a truncated PID list would keep far fewer.
+    #expect(listed > 0)
+    #expect(times.count * 2 >= listed)
+}

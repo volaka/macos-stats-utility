@@ -2,27 +2,34 @@ import AppKit
 import MenuStatsCore
 import SwiftUI
 
+/// What one status item currently shows. Equatable so an unchanged label is never re-rendered.
+struct MenuBarContent: Equatable {
+    let symbol: String
+    /// One value, or the upload and download rates for the network item.
+    let lines: [String]
+}
+
 /// Icon plus value for one status item. Hidden placeholder text reserves the widest expected
 /// string, so the item never changes width as values change.
 struct MenuBarLabel: View {
     let metric: Metric
-    let monitor: Monitor
+    let content: MenuBarContent
 
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: symbol)
+            Image(systemName: content.symbol)
             if metric == .network {
                 VStack(alignment: .leading, spacing: 0) {
-                    reserved("\u{2191} \(Format.rate(upload))", widest: "\u{2191} 999.9 MB/s")
-                    reserved("\u{2193} \(Format.rate(download))", widest: "\u{2193} 999.9 MB/s")
+                    reserved(content.lines[0], widest: "\u{2191} 999.9 MB/s")
+                    reserved(content.lines[1], widest: "\u{2193} 999.9 MB/s")
                 }
                 .font(.system(size: 9).monospacedDigit())
             } else {
-                reserved(monitor.labelValue(for: metric), widest: "100%")
+                reserved(content.lines[0], widest: "100%")
                     .font(.system(size: 13).monospacedDigit())
             }
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(.black)
         .padding(.horizontal, 4)
         .fixedSize()
     }
@@ -33,15 +40,27 @@ struct MenuBarLabel: View {
             .overlay(alignment: .trailing) { Text(text) }
     }
 
-    private var upload: Double { monitor.upload }
-    private var download: Double { monitor.download }
-
-    private var symbol: String {
-        metric == .battery ? monitor.battery?.symbol ?? metric.symbol : metric.symbol
+    /// Renders the label to a template image, which the menu bar tints for light, dark and
+    /// highlighted states. A live hosting view in the status button made AppKit re-layout and
+    /// re-snapshot the SwiftUI tree on every refresh (about 3% idle CPU).
+    @MainActor
+    static func image(metric: Metric, content: MenuBarContent, scale: CGFloat) -> NSImage? {
+        let renderer = ImageRenderer(content: MenuBarLabel(metric: metric, content: content))
+        renderer.scale = scale
+        guard let image = renderer.nsImage else { return nil }
+        image.isTemplate = true
+        return image
     }
 }
 
-/// Hosting view that lets clicks fall through to the status item's button.
-final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+extension Monitor {
+    func menuBarContent(for metric: Metric) -> MenuBarContent {
+        let symbol = metric == .battery ? battery?.symbol ?? metric.symbol : metric.symbol
+        if metric == .network {
+            return MenuBarContent(symbol: symbol, lines: [
+                "\u{2191} \(Format.rate(upload))", "\u{2193} \(Format.rate(download))"
+            ])
+        }
+        return MenuBarContent(symbol: symbol, lines: [labelValue(for: metric)])
+    }
 }

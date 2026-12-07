@@ -110,8 +110,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.delegate = self
         let hosting = NSHostingController(
-            rootView: AnyView(
-                popup(for: metric, monitor: monitor, interval: settings.interval, openSettings: openSettings))
+            // Top-aligned, so any overflow clips the bottom and never hides the header.
+            rootView: AnyView(content(for: metric).frame(maxHeight: .infinity, alignment: .top))
         )
         // A fixed content size: letting the hosting controller resize the popover after it is
         // shown moved its window away from the status item.
@@ -119,16 +119,24 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         popover.contentViewController = hosting
         popover.animates = false
         popovers[metric] = popover
-        popover.contentSize = fittingSize(of: hosting, anchor: sender)
+        // Detail data the layout depends on must exist before the size is measured.
+        if metric == .disk { monitor.refreshVolumes() }
+        popover.contentSize = fittingSize(for: metric, anchor: sender)
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         if metric == .disk { trackVolumes(popover: popover, anchor: sender) }
         NSApp.activate()
         updateDetail()
     }
 
+    private func content(for metric: Metric) -> AnyView {
+        AnyView(popup(for: metric, monitor: monitor, interval: settings.interval, openSettings: openSettings))
+    }
+
     /// Content size at the fixed popover width, capped so the popover stays on the item's screen.
-    private func fittingSize(of hosting: NSHostingController<AnyView>, anchor: NSView) -> CGSize {
-        var size = hosting.sizeThatFits(in: CGSize(width: 320, height: 10_000))
+    private func fittingSize(for metric: Metric, anchor: NSView) -> CGSize {
+        // Measured on the unwrapped content: the top-aligning frame would take all the height offered.
+        let measuring = NSHostingController(rootView: content(for: metric))
+        var size = measuring.sizeThatFits(in: CGSize(width: 320, height: 10_000))
         if let window = anchor.window, let screen = window.screen {
             // Room between the menu bar item and the bottom of the visible area, minus the arrow.
             let room = window.frame.minY - screen.visibleFrame.minY - 24
@@ -145,12 +153,12 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         } onChange: { [weak self, weak popover, weak anchor] in
             Task { @MainActor in
                 guard let self, let popover, popover.isShown, let anchor,
-                      let hosting = popover.contentViewController as? NSHostingController<AnyView> else { return }
+                      popover.contentViewController != nil else { return }
                 // Let SwiftUI lay out the new rows before measuring.
                 try? await Task.sleep(for: .milliseconds(50))
                 let window = popover.contentViewController?.view.window
                 let top = window?.frame.maxY
-                popover.contentSize = self.fittingSize(of: hosting, anchor: anchor)
+                popover.contentSize = self.fittingSize(for: .disk, anchor: anchor)
                 if let window, let top, window.frame.maxY != top {
                     window.setFrameOrigin(NSPoint(x: window.frame.minX, y: top - window.frame.height))
                 }

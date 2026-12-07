@@ -27,17 +27,23 @@ struct DiskPopup: View {
 private struct VolumeList: View {
     static let maxHeight: CGFloat = 190
     let volumes: [Volume]
-    @State private var contentHeight: CGFloat = 0
+    static let rowHeight: CGFloat = 38
+    static let spacing: CGFloat = 8
+
+    /// Exact list height from the row count, so the open-time fit needs no measuring pass.
+    private var height: CGFloat {
+        let count = CGFloat(volumes.count)
+        return min(count * Self.rowHeight + max(count - 1, 0) * Self.spacing, Self.maxHeight)
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(volumes) { VolumeRow(volume: $0) }
+            VStack(alignment: .leading, spacing: Self.spacing) {
+                ForEach(volumes) { VolumeRow(volume: $0).frame(height: Self.rowHeight) }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(contentHeight, Self.maxHeight))
+        .frame(height: height)
     }
 }
 

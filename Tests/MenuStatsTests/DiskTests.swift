@@ -52,3 +52,30 @@ import Testing
     let internalDisk = VolumeValues(name: "HD", total: 100, available: 10, isInternal: true)
     #expect(Stats.volume(path: "/", values: internalDisk)?.isInternal == true)
 }
+
+@Test func volumesSortByNameAsFinderDoes() {
+    func v(_ name: String) -> Volume {
+        Volume(name: name, path: "/Volumes/\(name)", total: 100, available: 40, isInternal: false,
+               isRemovable: true, isStartup: false)
+    }
+    let result = Stats.visibleVolumes([v("Disk 10"), v("backup"), v("Disk 2")])
+    #expect(result.map(\.name) == ["backup", "Disk 2", "Disk 10"])
+}
+
+@Test func networkMountsUseMountTableFiguresAndAreNeverQueried() {
+    var queried: [String] = []
+    let result = Stats.volumes(from: [
+        Mount(path: "/", isLocal: true, isBrowsable: true, total: 1, available: 1),
+        Mount(path: "/Volumes/share", isLocal: false, isBrowsable: true, total: 1_000, available: 250),
+        Mount(path: "/Volumes/empty", isLocal: false, isBrowsable: true, total: 0, available: 0),
+        Mount(path: "/dev", isLocal: true, isBrowsable: false, total: 10, available: 0)
+    ]) { path in
+        queried.append(path)
+        return VolumeValues(name: "HD", total: 500, available: 100, isInternal: true, isRoot: true)
+    }
+    #expect(queried == ["/"])
+    #expect(result.map(\.name) == ["HD", "share"])
+    #expect(result.first?.total == 500)
+    #expect(result.last == Volume(name: "share", path: "/Volumes/share", total: 1_000, available: 250,
+                                  isInternal: false, isRemovable: false, isStartup: false))
+}

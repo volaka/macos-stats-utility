@@ -56,9 +56,13 @@ public final class Monitor {
     @ObservationIgnored private var lastProcesses: [Int32: ProcessTimes]?
     @ObservationIgnored private var processSeconds = 0.0
     @ObservationIgnored private var lastDisk: DiskBytes?
-    @ObservationIgnored private var lastNet: NetBytes?
+    @ObservationIgnored private var lastNet: [String: NetBytes]?
     @ObservationIgnored private var volumesRead = false
     @ObservationIgnored private var volumeSeconds = 0.0
+    /// The volume read in progress; at most one runs.
+    @ObservationIgnored private(set) var volumeTask: Task<Void, Never>?
+    @ObservationIgnored private var volumesRequested = false
+    @ObservationIgnored private(set) var pruneTask: Task<Void, Never>?
 
     @ObservationIgnored private let store: HistoryStore?
     @ObservationIgnored private let now: @Sendable () -> Double
@@ -106,9 +110,10 @@ public final class Monitor {
     /// Refills the in-memory histories from disk with samples inside the graph window.
     public func restore() async {
         guard let store else { return }
-        let cutoff = now() - Double(Self.historyLength) * settings.interval
+        let end = now()
+        let cutoff = end - Double(Self.historyLength) * settings.interval
         for series in Series.allCases {
-            let rows = await store.recent(series, since: cutoff, limit: Self.historyLength)
+            let rows = await store.recent(series, since: cutoff, until: end, limit: Self.historyLength)
             for row in rows { record(row.value, for: series) }
         }
     }
@@ -127,7 +132,9 @@ public final class Monitor {
         if secondsSinceFlush >= Self.flushSeconds { await flushHistory() }
         if secondsSincePrune >= Self.pruneSeconds {
             secondsSincePrune = 0
-            await store.prune(olderThan: now() - settings.retention)
+            let cutoff = now() - settings.retention
+            // Not awaited: sampling must not wait for the delete.
+            pruneTask = Task { await store.prune(olderThan: cutoff) }
         }
     }
 
@@ -149,10 +156,21 @@ public final class Monitor {
         pending.append(StoredSample(series: series, ts: now(), value: value))
     }
 
+    /// Reads the volume list without blocking and publishes it when it arrives. While a read is
+    /// running, further calls only make it read once more, so a stuck disk cannot pile up reads.
     public func refreshVolumes() {
-        volumes = reader.volumes()
         volumesRead = true
         volumeSeconds = 0
+        volumesRequested = true
+        guard volumeTask == nil else { return }
+        volumeTask = Task { [weak self, reader] in
+            while self?.volumesRequested == true {
+                self?.volumesRequested = false
+                let list = await reader.volumes()
+                if self?.volumes != list { self?.volumes = list }
+            }
+            self?.volumeTask = nil
+        }
     }
 
     func sample(elapsed seconds: Double) {
@@ -217,8 +235,10 @@ public final class Monitor {
 
     private func sampleGPU(_ isActive: Bool) {
         guard isActive else { return }
-        gpu = reader.gpu()
-        if let stats = gpu?.stats {
+        let reading = reader.gpu()
+        // A failed read keeps the last value; only a Mac that never reported one shows none.
+        if reading?.stats != nil || gpu?.stats == nil { gpu = reading }
+        if let stats = reading?.stats {
             gpuHistory.append(stats.utilization)
             persist(stats.utilization, .gpu)
         }
@@ -257,9 +277,9 @@ public final class Monitor {
         lastDisk = bytes
 
         volumeSeconds += seconds
-        if !volumesRead || detailMetrics.contains(.disk) || volumeSeconds >= Self.volumeRefreshSeconds {
-            refreshVolumes()
-        }
+        let isDue = !volumesRead || detailMetrics.contains(.disk) || volumeSeconds >= Self.volumeRefreshSeconds
+        // Skipped while a read is running: it will deliver what this one would.
+        if isDue, volumeTask == nil { refreshVolumes() }
     }
 
     private func sampleNetwork(_ isActive: Bool, seconds: Double) {
@@ -269,25 +289,24 @@ public final class Monitor {
         }
         let bytes = reader.netBytes()
         if let lastNet {
-            download = Stats.rate(from: lastNet.received, to: bytes.received, seconds: seconds)
-            upload = Stats.rate(from: lastNet.sent, to: bytes.sent, seconds: seconds)
+            let delta = Stats.netDelta(from: lastNet, to: bytes)
+            download = Stats.rate(from: 0, to: delta.received, seconds: seconds)
+            upload = Stats.rate(from: 0, to: delta.sent, seconds: seconds)
             downloadHistory.append(download)
             persist(download, .netDown)
             uploadHistory.append(upload)
             persist(upload, .netUp)
-            if bytes.received >= lastNet.received { totalReceived += bytes.received - lastNet.received }
-            if bytes.sent >= lastNet.sent { totalSent += bytes.sent - lastNet.sent }
+            totalReceived += delta.received
+            totalSent += delta.sent
         }
         lastNet = bytes
         if detailMetrics.contains(.network) { networkDetails = reader.networkDetails() }
     }
 
     private func sampleBattery(_ isActive: Bool) {
-        guard isActive else { return }
-        battery = reader.battery()
-        if let battery {
-            batteryHistory.append(battery.charge)
-            persist(battery.charge, .battery)
-        }
+        guard isActive, let reading = reader.battery() else { return }  // a failed read keeps the last value
+        battery = reading
+        batteryHistory.append(reading.charge)
+        persist(reading.charge, .battery)
     }
 }

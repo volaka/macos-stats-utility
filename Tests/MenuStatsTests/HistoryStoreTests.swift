@@ -156,6 +156,7 @@ final class TempDB {
     let monitor = Monitor(settings: settings, store: store, now: { 10_000 })
 
     await monitor.historyMaintenance()  // launch prune: cutoff 10_000 - 3600
+    await monitor.pruneTask?.value
     #expect(await store.recent(.cpu, since: 0, limit: 10).map(\.ts) == [9_000])
     #expect(monitor.secondsSincePrune == 0)
 
@@ -343,4 +344,21 @@ private func quarantined(in directory: URL) throws -> [String] {
     let elapsed = ContinuousClock().measure { store = HistoryStore(url: temp.url) }
     #expect(elapsed < .seconds(1))  // the busy timeout is 2 s
     #expect(await store?.isPersistent == false)
+}
+
+@MainActor @Test func maintenanceDoesNotWaitForThePrune() async {
+    let temp = TempDB()
+    defer { withExtendedLifetime(temp) {} }
+    let store = HistoryStore(url: temp.url)
+    _ = await store.isPersistent
+    var writer: OpaquePointer?
+    #expect(sqlite3_open(temp.url.path, &writer) == SQLITE_OK)
+    defer { sqlite3_close(writer) }
+    #expect(rawExec(writer, "BEGIN IMMEDIATE"))  // the prune now waits out the 2 s busy timeout
+    let monitor = Monitor(settings: makeSettings(), store: store, now: { 10_000 })
+
+    let clock = ContinuousClock()
+    let start = clock.now
+    await monitor.historyMaintenance()
+    #expect(clock.now - start < .seconds(1))
 }

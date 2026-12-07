@@ -12,24 +12,46 @@ public struct NetBytes: Equatable, Sendable {
 }
 
 extension Stats {
-    /// Sums physical interfaces (en*) only, so VPN tunnels don't double-count traffic.
-    public static func readNetBytes() -> NetBytes {
-        var bytes = NetBytes(received: 0, sent: 0)
-        var addresses: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&addresses) == 0 else { return bytes }
-        defer { freeifaddrs(addresses) }
+    /// Physical interfaces (en*) only, so VPN tunnels don't double-count traffic. Reads the 64-bit
+    /// counters: the ones `getifaddrs` returns wrap every 4 GB.
+    public static func readNetBytes() -> [String: NetBytes] {
+        var query: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
+        var length = 0
+        guard sysctl(&query, u_int(query.count), nil, &length, nil, 0) == 0 else { return [:] }
+        var buffer = [UInt8](repeating: 0, count: length)
+        guard sysctl(&query, u_int(query.count), &buffer, &length, nil, 0) == 0 else { return [:] }
 
-        var cursor = addresses
-        while let entry = cursor?.pointee {
-            defer { cursor = entry.ifa_next }
-            guard entry.ifa_addr?.pointee.sa_family == UInt8(AF_LINK),
-                  String(cString: entry.ifa_name).hasPrefix("en"),
-                  let data = entry.ifa_data?.assumingMemoryBound(to: if_data.self).pointee
-            else { continue }
-            bytes.received += UInt64(data.ifi_ibytes)
-            bytes.sent += UInt64(data.ifi_obytes)
+        var interfaces: [String: NetBytes] = [:]
+        buffer.withUnsafeBytes { raw in
+            var offset = 0
+            // Every message starts with its length (2 bytes), a version and its type.
+            while offset + 4 <= length {
+                let size = Int(raw.loadUnaligned(fromByteOffset: offset, as: UInt16.self))
+                guard size > 0, offset + size <= length else { return }
+                defer { offset += size }
+                guard Int32(raw[offset + 3]) == RTM_IFINFO2, size >= MemoryLayout<if_msghdr2>.size else { continue }
+                let message = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
+                var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
+                guard if_indextoname(UInt32(message.ifm_index), &name) != nil else { continue }
+                let bsdName = name.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+                guard bsdName.hasPrefix("en") else { continue }
+                interfaces[bsdName] = NetBytes(
+                    received: message.ifm_data.ifi_ibytes, sent: message.ifm_data.ifi_obytes)
+            }
         }
-        return bytes
+        return interfaces
+    }
+
+    /// Bytes moved between two readings, interface by interface. An interface that is new, gone or
+    /// reset (its counter went backwards) adds nothing, so none of those can look like traffic.
+    public static func netDelta(from old: [String: NetBytes], to new: [String: NetBytes]) -> NetBytes {
+        var delta = NetBytes(received: 0, sent: 0)
+        for (name, current) in new {
+            guard let previous = old[name] else { continue }
+            if current.received >= previous.received { delta.received += current.received - previous.received }
+            if current.sent >= previous.sent { delta.sent += current.sent - previous.sent }
+        }
+        return delta
     }
 }
 

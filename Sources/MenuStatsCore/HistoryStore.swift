@@ -35,6 +35,8 @@ private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self
 public actor HistoryStore {
     private static let schemaVersion = "1"
     private static let busyTimeoutMillis: Int32 = 2000
+    /// Per series, so the `(series, ts)` index finds the old rows without scanning the table.
+    static let pruneSQL = "DELETE FROM samples WHERE series = ? AND ts < ?"
 
     public static var defaultURL: URL {
         URL.applicationSupportDirectory
@@ -109,29 +111,47 @@ public actor HistoryStore {
 
     public func prune(olderThan cutoff: Double) {
         guard let conn = connection() else { return }
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(conn, "DELETE FROM samples WHERE ts < ?", -1, &statement, nil) == SQLITE_OK else {
-            return
+        // IMMEDIATE takes the write lock up front, where the busy timeout applies.
+        var code = sqlite3_exec(conn, "BEGIN IMMEDIATE", nil, nil, nil)
+        if code == SQLITE_OK {
+            code = delete(olderThan: cutoff, conn)
+            if code == SQLITE_OK { code = sqlite3_exec(conn, "COMMIT", nil, nil, nil) }
+            if code != SQLITE_OK { sqlite3_exec(conn, "ROLLBACK", nil, nil, nil) }
         }
-        defer { sqlite3_finalize(statement) }
-        guard sqlite3_bind_double(statement, 1, cutoff) == SQLITE_OK else { return }
-        let code = sqlite3_step(statement)
-        if code != SQLITE_DONE {
-            // Nothing to undo; the next hourly pass retries.
-            logger.error("History prune failed with SQLite code \(code)")
-        }
+        // The next hourly pass retries.
+        if code != SQLITE_OK { logger.error("History prune failed with SQLite code \(code)") }
     }
 
-    /// The newest `limit` samples with `ts >= cutoff`, in ascending time order.
-    public func recent(_ series: Series, since cutoff: Double, limit: Int) -> [StoredSample] {
+    private func delete(olderThan cutoff: Double, _ conn: OpaquePointer) -> Int32 {
+        var statement: OpaquePointer?
+        let prepared = sqlite3_prepare_v2(conn, Self.pruneSQL, -1, &statement, nil)
+        guard prepared == SQLITE_OK else { return prepared }
+        defer { sqlite3_finalize(statement) }
+        for series in Series.allCases {
+            sqlite3_reset(statement)
+            guard sqlite3_bind_text(statement, 1, series.rawValue, -1, sqliteTransient) == SQLITE_OK,
+                sqlite3_bind_double(statement, 2, cutoff) == SQLITE_OK
+            else { return SQLITE_ERROR }
+            let code = sqlite3_step(statement)
+            if code != SQLITE_DONE { return code }
+        }
+        return SQLITE_OK
+    }
+
+    /// The newest `limit` samples with `cutoff <= ts <= now`, in ascending time order. Rows later
+    /// than `now` were written before the clock was set back.
+    public func recent(
+        _ series: Series, since cutoff: Double, until now: Double = .greatestFiniteMagnitude, limit: Int
+    ) -> [StoredSample] {
         guard let conn = connection() else { return [] }
-        let sql = "SELECT ts, value FROM samples WHERE series = ? AND ts >= ? ORDER BY ts DESC LIMIT ?"
+        let sql = "SELECT ts, value FROM samples WHERE series = ? AND ts >= ? AND ts <= ? ORDER BY ts DESC LIMIT ?"
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(conn, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(statement) }
         guard sqlite3_bind_text(statement, 1, series.rawValue, -1, sqliteTransient) == SQLITE_OK,
             sqlite3_bind_double(statement, 2, cutoff) == SQLITE_OK,
-            sqlite3_bind_int64(statement, 3, Int64(limit)) == SQLITE_OK
+            sqlite3_bind_double(statement, 3, now) == SQLITE_OK,
+            sqlite3_bind_int64(statement, 4, Int64(limit)) == SQLITE_OK
         else { return [] }
         var rows: [StoredSample] = []
         while sqlite3_step(statement) == SQLITE_ROW {

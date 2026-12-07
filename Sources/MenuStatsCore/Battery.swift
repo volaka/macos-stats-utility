@@ -34,9 +34,14 @@ extension Stats {
         let nested = properties["BatteryData"] as? [String: Any]
         func value<T>(_ key: String) -> T? { properties[key] as? T ?? nested?[key] as? T }
 
-        guard let current: Int = value("CurrentCapacity"),
-              let max: Int = value("MaxCapacity"), max > 0
-        else { return nil }
+        // Both capacities from one dictionary: the two may use different units (percent or mAh).
+        func level(_ source: [String: Any]?) -> Double? {
+            guard let current = source?["CurrentCapacity"] as? Int,
+                  let maximum = source?["MaxCapacity"] as? Int, maximum > 0
+            else { return nil }
+            return min(max(Double(current) / Double(maximum), 0), 1)
+        }
+        guard let charge = level(properties) ?? level(nested) else { return nil }
 
         var health: Double?
         if let rawMax: Int = value("AppleRawMaxCapacity"), let design: Int = value("DesignCapacity"), design > 0 {
@@ -45,7 +50,7 @@ extension Stats {
         let centidegrees: Int? = value("Temperature")
 
         return Battery(
-            charge: Double(current) / Double(max),
+            charge: charge,
             isCharging: value("IsCharging") ?? false,
             isPluggedIn: value("ExternalConnected") ?? false,
             health: health,

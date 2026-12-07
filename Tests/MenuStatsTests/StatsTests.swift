@@ -127,3 +127,17 @@ func liveBatteryIsReadable() throws {
     #expect(battery(charge: 0.9).symbol == "battery.100percent")
     #expect(battery(charge: 0.3, isCharging: true).symbol == "battery.100percent.bolt")
 }
+
+@Test func batteryTakesBothCapacitiesFromTheSameDictionary() {
+    // A raw mAh `CurrentCapacity` at the top level must not be divided by the nested percentage maximum.
+    let properties: [String: Any] = [
+        "CurrentCapacity": 3_000,
+        "BatteryData": ["CurrentCapacity": 60, "MaxCapacity": 100]
+    ]
+    #expect(Stats.battery(from: properties)?.charge == 0.6)
+}
+
+@Test func batteryChargeIsClampedToAFullBattery() {
+    #expect(Stats.battery(from: ["CurrentCapacity": 101, "MaxCapacity": 100])?.charge == 1)
+    #expect(Stats.battery(from: ["CurrentCapacity": -1, "MaxCapacity": 100])?.charge == 0)
+}

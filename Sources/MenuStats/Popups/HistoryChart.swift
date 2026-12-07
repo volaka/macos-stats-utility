@@ -2,7 +2,8 @@ import Charts
 import MenuStatsCore
 import SwiftUI
 
-/// Smooth area + line history graph with gridlines, optional legend and a hover readout.
+/// Area + line history graph with gridlines, optional legend and a hover readout. The curves are
+/// monotone, so they never overshoot the data (and never dip below zero).
 struct HistoryChart: View {
     struct Series: Identifiable {
         let name: String
@@ -39,11 +40,11 @@ struct HistoryChart: View {
                     let position = xPosition(point.offset, of: item.values.count)
                     AreaMark(x: .value("Sample", position), y: .value(item.name, point.element),
                              series: .value("Series", item.name), stacking: .unstacked)
-                        .interpolationMethod(.catmullRom)
+                        .interpolationMethod(.monotone)
                         .foregroundStyle(item.color.opacity(0.35).gradient)
                     LineMark(x: .value("Sample", position), y: .value(item.name, point.element),
                              series: .value("Series", "line-\(item.name)"))
-                        .interpolationMethod(.catmullRom)
+                        .interpolationMethod(.monotone)
                         .foregroundStyle(item.color)
                 }
             }

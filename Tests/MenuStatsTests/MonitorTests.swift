@@ -17,7 +17,10 @@ import Testing
     var gpuReading: GPUReading?
     var disk = DiskBytes(read: 0, written: 0)
     var volumeList: [Volume] = []
-    var net = NetBytes(received: 0, sent: 0)
+    var net: [String: NetBytes] = [:]
+    /// While true, `volumes()` stays suspended until `releaseVolumes()`, like a read stuck on a dead server.
+    var holdsVolumes = false
+    private var heldVolumes: [CheckedContinuation<Void, Never>] = []
     var details: NetworkDetails?
     var batteryValue: Battery?
 
@@ -40,11 +43,18 @@ import Testing
     func memoryPressure() -> MemoryPressure { pressure }
     func gpu() -> GPUReading? { gpuReading }
     func diskBytes() -> DiskBytes { disk }
-    func volumes() -> [Volume] {
+    func volumes() async -> [Volume] {
         volumeCalls += 1
-        return volumeList
+        let list = volumeList
+        if holdsVolumes { await withCheckedContinuation { heldVolumes.append($0) } }
+        return list
     }
-    func netBytes() -> NetBytes { net }
+    func releaseVolumes() {
+        holdsVolumes = false
+        for continuation in heldVolumes { continuation.resume() }
+        heldVolumes = []
+    }
+    func netBytes() -> [String: NetBytes] { net }
     func networkDetails() -> NetworkDetails? { details }
     func battery() -> Battery? { batteryValue }
 }
@@ -52,9 +62,9 @@ import Testing
 @MainActor @Test func ratesUseMeasuredElapsedTime() {
     let reader = FakeReader()
     let monitor = Monitor(settings: makeSettings(), reader: reader)
-    reader.net = NetBytes(received: 0, sent: 0)
+    reader.net = ["en0": NetBytes(received: 0, sent: 0)]
     monitor.sample(elapsed: 5)
-    reader.net = NetBytes(received: 1_000, sent: 500)
+    reader.net = ["en0": NetBytes(received: 1_000, sent: 500)]
     monitor.sample(elapsed: 1)
     #expect(monitor.download == 1_000)
     #expect(monitor.upload == 500)
@@ -115,16 +125,70 @@ import Testing
     #expect(monitor.cpuHistory.values.allSatisfy { $0 == 0.5 })
 }
 
-@MainActor @Test func volumesReadOnFirstSampleThenThrottled() {
+@MainActor @Test func volumesReadOnFirstSampleThenThrottled() async {
     let reader = FakeReader()
     let monitor = Monitor(settings: makeSettings(), reader: reader)
-    monitor.sample(elapsed: 1)
-    monitor.sample(elapsed: 1)
+    func sample(_ seconds: Double) async {
+        monitor.sample(elapsed: seconds)
+        await monitor.volumeTask?.value
+    }
+    await sample(1)
+    await sample(1)
     #expect(reader.volumeCalls == 1)
-    monitor.sample(elapsed: 30)
+    await sample(30)
     #expect(reader.volumeCalls == 2)
     monitor.refreshVolumes()
+    await monitor.volumeTask?.value
     #expect(reader.volumeCalls == 3)
+}
+
+private let startupDisk = Volume(
+    name: "HD", path: "/", total: 100, available: 40, isInternal: true, isRemovable: false, isStartup: true)
+
+@MainActor @Test func aStuckVolumeReadNeitherBlocksSamplingNorPilesUp() async {
+    let reader = FakeReader()
+    reader.volumeList = [startupDisk]
+    reader.holdsVolumes = true
+    let monitor = Monitor(settings: makeSettings(), reader: reader)
+    monitor.detailMetrics = [.disk]  // an open Disk popup asks on every sample
+    monitor.sample(elapsed: 1)
+    for _ in 0..<100 where reader.volumeCalls == 0 { await Task.yield() }
+    for _ in 0..<5 { monitor.sample(elapsed: 30) }
+    for _ in 0..<100 { await Task.yield() }
+    #expect(reader.volumeCalls == 1)
+    #expect(monitor.volumes.isEmpty)
+    reader.releaseVolumes()
+    await monitor.volumeTask?.value
+    #expect(monitor.volumes == [startupDisk])
+    #expect(reader.volumeCalls == 1)
+    #expect(monitor.volumeTask == nil)
+}
+
+@MainActor @Test func aMountDuringAReadIsReadAgainAfterwards() async {
+    let reader = FakeReader()
+    reader.holdsVolumes = true
+    let monitor = Monitor(settings: makeSettings(), reader: reader)
+    monitor.refreshVolumes()
+    for _ in 0..<100 where reader.volumeCalls == 0 { await Task.yield() }
+    reader.volumeList = [startupDisk]
+    monitor.refreshVolumes()  // mount notifications while the first read is still running
+    monitor.refreshVolumes()
+    let running = monitor.volumeTask
+    reader.releaseVolumes()
+    await running?.value
+    #expect(reader.volumeCalls == 2)
+    #expect(monitor.volumes == [startupDisk])
+}
+
+@MainActor @Test func networkRateAndTotalsPassTheFourGigabyteMark() {
+    let reader = FakeReader()
+    let monitor = Monitor(settings: makeSettings(), reader: reader)
+    reader.net = ["en0": NetBytes(received: 4_294_967_000, sent: 0)]
+    monitor.sample(elapsed: 1)
+    reader.net = ["en0": NetBytes(received: 4_294_968_000, sent: 0)]
+    monitor.sample(elapsed: 1)
+    #expect(monitor.download == 1_000)
+    #expect(monitor.totalReceived == 1_000)
 }
 
 @MainActor @Test func monitorRecordsSamplesForEveryHistory() async {
@@ -137,9 +201,10 @@ import Testing
     reader.batteryValue = nil
     let monitor = Monitor(settings: makeSettings(), reader: reader, memoryTotal: 1_000, store: store, now: { 42 })
     monitor.detailMetrics = Set(Metric.allCases)
+    reader.net = ["en0": NetBytes(received: 0, sent: 0)]
     monitor.sample(elapsed: 1)
     reader.disk = DiskBytes(read: 100, written: 200)
-    reader.net = NetBytes(received: 300, sent: 400)
+    reader.net = ["en0": NetBytes(received: 300, sent: 400)]
     monitor.sample(elapsed: 1)
     await monitor.flushHistory()
 
@@ -200,4 +265,32 @@ import Testing
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(monitor.memoryHistory.values == [0.7, 0.2])
+}
+
+@MainActor @Test func oneFailedGPUReadKeepsTheLastValue() {
+    let reader = FakeReader()
+    let good = GPUReading(name: "M", stats: GPUStats(utilization: 0.25, renderer: nil, tiler: nil))
+    reader.gpuReading = good
+    let monitor = Monitor(settings: makeSettings(), reader: reader)
+    monitor.sample(elapsed: 1)
+    for failed in [nil, GPUReading(name: "M", stats: nil)] {
+        reader.gpuReading = failed
+        monitor.sample(elapsed: 1)
+        #expect(monitor.gpu == good)
+    }
+    #expect(monitor.gpuHistory.values == [0.25])
+}
+
+@MainActor @Test func oneFailedBatteryReadKeepsTheLastValue() {
+    let reader = FakeReader()
+    let settings = makeSettings()
+    settings.setEnabled(true, for: .battery)
+    let good = Battery(charge: 0.8, isCharging: false, isPluggedIn: false, health: nil, cycles: nil, temperature: nil)
+    reader.batteryValue = good
+    let monitor = Monitor(settings: settings, reader: reader)
+    monitor.sample(elapsed: 1)
+    reader.batteryValue = nil
+    monitor.sample(elapsed: 1)
+    #expect(monitor.battery == good)
+    #expect(monitor.batteryHistory.values == [0.8])
 }

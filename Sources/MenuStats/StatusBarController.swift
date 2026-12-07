@@ -128,7 +128,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         popover.contentViewController = hosting
         popover.animates = false
         popovers[metric] = popover
-        // Detail data the layout depends on must exist before the size is measured.
+        // Sized from the cached volumes; a changed list arrives later and `trackVolumes` re-fits.
         if metric == .disk { monitor.refreshVolumes() }
         popover.contentSize = fittingSize(for: metric, anchor: sender)
         NSApp.activate()

@@ -1,6 +1,9 @@
 import Foundation
 import IOKit
 
+/// The struct, which the bare name `statfs` does not select: it is also a function.
+private typealias MountEntry = statfs
+
 public struct DiskBytes: Equatable, Sendable {
     public var read: UInt64
     public var written: UInt64
@@ -43,6 +46,15 @@ public struct VolumeValues: Sendable {
             isRoot: values.volumeIsRootFileSystem
         )
     }
+}
+
+/// One mount table entry, as the kernel already holds it: reading it never asks a file server.
+struct Mount: Sendable {
+    var path: String
+    var isLocal: Bool
+    var isBrowsable: Bool
+    var total: UInt64
+    var available: UInt64
 }
 
 public struct Volume: Equatable, Sendable, Identifiable {
@@ -128,21 +140,60 @@ extension Stats {
         func rank(_ volume: Volume) -> Int { volume.isStartup ? 0 : volume.isInternal ? 1 : 2 }
         return volumes
             .filter { !$0.path.hasPrefix("/System/Volumes/") }
-            .sorted { rank($0) != rank($1) ? rank($0) < rank($1) : $0.name < $1.name }
+            .sorted {
+                if rank($0) != rank($1) { return rank($0) < rank($1) }
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
     }
 
+    /// Local volumes are queried for their details. Network mounts only get the mount table's figures,
+    /// because querying a server that has gone away can block for minutes.
+    static func volumes(from mounts: [Mount], localValues: (String) -> VolumeValues?) -> [Volume] {
+        let volumes = mounts.filter(\.isBrowsable).compactMap { mount -> Volume? in
+            if mount.isLocal {
+                return localValues(mount.path).flatMap { volume(path: mount.path, values: $0) }
+            }
+            guard mount.total > 0 else { return nil }
+            return Volume(
+                name: URL(filePath: mount.path, directoryHint: .isDirectory).lastPathComponent,
+                path: mount.path, total: mount.total, available: mount.available,
+                isInternal: false, isRemovable: false, isStartup: false)
+        }
+        return visibleVolumes(volumes)
+    }
+
+    /// Blocks while the disks answer, so call it off the main thread.
     public static func readVolumes() -> [Volume] {
-        let keys: [URLResourceKey] = [
+        let keys: Set<URLResourceKey> = [
             .volumeNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey,
             .volumeAvailableCapacityForImportantUsageKey, .volumeIsInternalKey,
             .volumeIsRemovableKey, .volumeIsRootFileSystemKey
         ]
-        let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys,
-                                                          options: [.skipHiddenVolumes]) ?? []
-        let volumes = urls.compactMap { url -> Volume? in
-            guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
-            return volume(path: url.path, values: VolumeValues(values))
+        return volumes(from: readMounts()) { path in
+            let url = URL(filePath: path, directoryHint: .isDirectory)
+            return (try? url.resourceValues(forKeys: keys)).map { VolumeValues($0) }
         }
-        return visibleVolumes(volumes)
+    }
+
+    /// `MNT_NOWAIT` returns the kernel's cached figures without contacting any filesystem.
+    private static func readMounts() -> [Mount] {
+        let count = getfsstat(nil, 0, MNT_NOWAIT)
+        guard count > 0 else { return [] }
+        let entries = [MountEntry](unsafeUninitializedCapacity: Int(count)) { buffer, filled in
+            let size = Int32(MemoryLayout<MountEntry>.stride * buffer.count)
+            filled = max(Int(getfsstat(buffer.baseAddress, size, MNT_NOWAIT)), 0)
+        }
+        return entries.map { entry in
+            let path = withUnsafeBytes(of: entry.f_mntonname) { bytes in
+                String(bytes: bytes.prefix { $0 != 0 }, encoding: .utf8) ?? ""
+            }
+            let blockSize = UInt64(entry.f_bsize)
+            return Mount(
+                path: path,
+                isLocal: entry.f_flags & UInt32(MNT_LOCAL) != 0,
+                isBrowsable: entry.f_flags & UInt32(MNT_DONTBROWSE) == 0,
+                total: entry.f_blocks * blockSize,
+                available: entry.f_bavail * blockSize)
+        }
     }
 }

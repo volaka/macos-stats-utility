@@ -11,6 +11,9 @@ Move the pointer over a graph to see the value at that point and its age, for ex
 `23% · 12s ago`. Graphs with two lines have a legend. How far back a graph goes depends on the
 [update interval](settings.md).
 
+The age is worked out from the sample's position and the current interval. It is approximate for
+samples restored from an earlier run, or taken at another interval.
+
 <!-- screenshot: images/cpu-popup.png -->
 
 ## CPU
@@ -74,7 +77,8 @@ The header shows how full the startup volume is.
 | One row per volume | Name, used of total space and a capacity bar | Mounted volumes |
 
 Volume rows have an internal or external drive icon. The bar is blue, turns orange above 75% and red above 90%.
-The list updates when a volume is mounted or ejected. Read and Write cover internal drives only.
+The list updates when a volume is mounted or ejected. Network volumes show the sizes macOS already
+holds for them, without asking the server. Read and Write cover internal drives only.
 
 ## Network
 
@@ -101,7 +105,7 @@ Available only on a Mac with a battery, and only when its item is turned on. The
 |---|---|
 | Charge | Current charge |
 | State | Charging, Plugged in or On battery |
-| Health | Maximum capacity compared with the design capacity |
+| Health | Maximum capacity compared with the design capacity. It may differ from the figure in System Settings |
 | Cycles | Charge cycle count |
 | Temperature | Battery temperature in °C |
 

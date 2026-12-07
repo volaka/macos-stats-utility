@@ -120,12 +120,19 @@ release version:
     git push origin "$TAG"
     gh release create "$TAG" --repo "$REPO" --title "$TAG" --notes-file "$NOTES" "$ZIP" "$ZIP.sha256"
 
-    # 3. Update the formula in the tap.
+    # 3. Update the formula in the tap. The release is already public, so say how to finish by hand.
+    trap 'echo "error: $TAG is released but the tap is not updated. Finish by hand, with a clone of $TAP in <tap dir>:" >&2
+        echo "  scripts/update-tap.sh $VERSION <tap dir>" >&2
+        echo "  git -C <tap dir> add Formula/menustats.rb" >&2
+        echo "  git -C <tap dir> commit -m \"menustats $VERSION\"" >&2
+        echo "  git -C <tap dir> push origin HEAD" >&2
+        echo "then publish the docs: gh workflow run docs.yml --repo $REPO --ref main" >&2' ERR
     git clone --quiet "$TAP" "$WORK/tap"
     scripts/update-tap.sh "$VERSION" "$WORK/tap"
     git -C "$WORK/tap" add Formula/menustats.rb
     git -C "$WORK/tap" commit --quiet -m "menustats $VERSION"
     git -C "$WORK/tap" push --quiet origin HEAD
+    trap - ERR
     echo "Released $TAG and updated the tap."
 
     # 4. Publish the documentation. The release stands even if this fails.

@@ -30,8 +30,8 @@ A VPN adds tunnel interfaces on top of the physical one, and counting both would
 traffic twice. Reading only physical interfaces gives the real traffic leaving and entering your Mac.
 
 The speed is the change in the counters divided by the time between samples. Counters can wrap or
-reset when an interface goes down. MenuStats ignores a step that goes backwards instead of showing
-a spike. The Received and Sent totals start at zero each time the app starts.
+reset when an interface goes down. MenuStats compares each interface with itself and ignores a step
+that goes backwards, instead of showing a spike. The Received and Sent totals start at zero each time the app starts.
 
 ## GPU
 
@@ -40,6 +40,12 @@ registry. Apple Silicon Macs publish a device utilization figure, and often rend
 too. This was verified on Apple Silicon. On some Intel and AMD Macs the driver publishes nothing
 usable. Then the menu bar shows `—` rather than a guess, and the popup says the statistics are not
 available.
+
+## Battery health
+
+Health is the battery's current maximum capacity divided by its design capacity, both as the battery
+reports them. System Settings uses Apple's own calculation, so its **Maximum Capacity** figure may
+differ from the one in MenuStats.
 
 ## Disk space and disk activity
 
@@ -52,5 +58,6 @@ mounted and disappear when ejected. Activity is measured for internal drives onl
 
 ## When something is missing
 
-If a reading is not available, MenuStats shows `—` or leaves the row out. Examples are no battery, no GPU statistics,
+If a reading is not available, MenuStats shows `—` or leaves the row out. A GPU or battery reading that
+fails after earlier ones worked keeps the last value on screen. Examples are no battery, no GPU statistics,
 no network connection or a drive that was ejected in the middle of a sample. The app does not stop.

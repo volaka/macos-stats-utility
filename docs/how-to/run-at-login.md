@@ -41,4 +41,5 @@ you put there by hand first.
 ln -s "$(brew --prefix menustats)/MenuStats.app" /Applications/MenuStats.app
 ```
 
-Don't start the app from there and with `brew services` at the same time, or two copies will run.
+Only one copy of MenuStats runs at a time. Starting it again, from there or anywhere else, does nothing
+while it is running.

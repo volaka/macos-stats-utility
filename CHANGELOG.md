@@ -23,6 +23,7 @@ All notable changes to MenuStats are documented here. The format follows
 - Graph history survives a restart. It is stored on your Mac and kept for 1 hour, 1 day (default) or
   7 days.
 - `MenuStats --version` and `MenuStats --settings`.
+- Only one copy of the app runs at a time.
 - Homebrew install of a prebuilt universal app: `brew install volaka/tap/menustats`, with
   `brew services` to run at login.
 - User documentation site, MIT license and release tooling (`just bump`, `just package`, `just release`).

@@ -3,7 +3,8 @@
 1. Click any MenuStats item and choose **Settings…**.
 2. Under **Update interval**, choose **1 s**, **2 s** or **5 s**.
 
-The default is 2 s. The change applies at once, and the graphs keep their history.
+The default is 2 s. The new interval applies after the current wait, up to 5 s, and the graphs keep
+their history.
 
 A shorter interval makes the numbers react faster. Each graph holds 120 samples, so the time it
 covers depends on the interval:

@@ -38,7 +38,8 @@ Then try to restart it:
 brew services restart volaka/tap/menustats
 ```
 
-If the app was started from `/Applications` as well as by `brew services`, quit one of them.
+Only one copy runs at a time. If the log says `MenuStats is already running.`, quit the running copy
+first.
 
 MenuStats has no Dock icon and no window. If it is running, you will see its items in the menu bar.
 To open Settings when nothing is visible, see [Files and commands](../reference/files.md).

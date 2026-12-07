@@ -13,6 +13,9 @@ If you started MenuStats with `brew services`, restart it to run the new version
 brew services restart volaka/tap/menustats
 ```
 
+Otherwise, choose **Quit** in any popup, then start MenuStats again. While the old version is still
+running, starting the new one does nothing.
+
 The Settings window shows the version you are running. To check it from Terminal:
 
 ```bash

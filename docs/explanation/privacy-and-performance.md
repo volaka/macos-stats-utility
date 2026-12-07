@@ -32,7 +32,10 @@ MenuStats keeps the cost low in these ways:
 - Each graph keeps 120 samples in memory and no more.
 - History is written to disk in one batch every 30 seconds, not on every sample. A crash loses at most
   about the last 30 seconds.
-- The volume list refreshes on each sample and when a drive is mounted or ejected.
+- The volume list refreshes every 30 seconds and when a drive is mounted or ejected. While the Disk
+  popup is open, it refreshes on each sample.
+- Volumes are read in the background, so a drive that stops answering does not freeze the app. Network
+  volumes are not queried: their sizes are the ones macOS already holds.
 
 If you want it lighter still, choose the **5 s** interval or turn off items you do not use.
 See [Change the update interval](../how-to/change-interval.md).

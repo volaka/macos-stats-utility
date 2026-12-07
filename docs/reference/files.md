@@ -16,6 +16,7 @@ The release zip holds `MenuStats.app` and `LICENSE` side by side.
 | Path | What it is |
 |---|---|
 | `~/Library/Application Support/MenuStats/history.sqlite` | Graph history. See [History database](#history-database) |
+| `~/Library/Application Support/MenuStats/instance.lock` | An empty file that keeps a second copy from running. The lock ends with the app, so there is nothing to clean up |
 
 ## History database
 
@@ -42,6 +43,21 @@ Only items that are being sampled add rows.
 
 Samples are written every 30 seconds and when MenuStats quits. At launch the graphs are refilled with
 the stored samples that are still inside the graph window, which is 120 times the update interval.
+
+### Size
+
+The file grows with the history period and gets smaller as the interval gets longer. Approximate sizes with
+the default items on (CPU, GPU, Memory, Disk and Network), at about 60 bytes per sample including the
+index:
+
+| History | 1 s interval | 2 s interval | 5 s interval |
+|---|---|---|---|
+| 1 hour | 3 MB | 1.5 MB | 0.6 MB |
+| 1 day | 38 MB | 19 MB | 8 MB |
+| 7 days | 260 MB | 130 MB | 51 MB |
+
+Turning Battery on adds about a seventh. The `-wal` file usually adds a few megabytes. Deleted samples
+leave space that new ones reuse, so the file does not get smaller when you choose a shorter period.
 
 If the file is damaged or has another schema version, MenuStats renames it to
 `history.sqlite.corrupt-<timestamp>` and starts a new one. If the database cannot be opened or written,
@@ -78,6 +94,10 @@ Run the binary inside the app bundle to use these:
 |---|---|
 | `--version` | Prints `MenuStats <version>` and exits |
 | `--settings` | Starts the app and opens the Settings window at launch |
+
+Only one copy of MenuStats runs at a time. If one is already running, a second one prints
+`MenuStats is already running.` and exits, so quit the running copy before you use `--settings`.
+`--version` works either way.
 
 ## Building from source
 

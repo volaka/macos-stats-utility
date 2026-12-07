@@ -13,8 +13,8 @@ Open Settings from the **Settings…** button in any popup. Only one Settings wi
 
 The window also shows the version and a link to the documentation.
 
-Changes take effect at once. Items appear and disappear, the timer restarts with the new interval,
-and the graphs keep their history.
+Items appear and disappear at once. A new update interval applies when the current wait ends, which
+takes up to 5 seconds. The graphs keep their history.
 
 **History** sets how long samples stay in the [history database](files.md#history-database). Older
 samples are deleted when MenuStats starts and then once an hour, so a shorter period takes effect at

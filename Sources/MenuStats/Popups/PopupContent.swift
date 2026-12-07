@@ -8,6 +8,8 @@ func popup(for metric: Metric, monitor: Monitor, interval: Double, openSettings:
     case .cpu: CPUPopup(monitor: monitor, interval: interval, openSettings: openSettings)
     case .gpu: GPUPopup(monitor: monitor, interval: interval, openSettings: openSettings)
     case .memory: MemoryPopup(monitor: monitor, interval: interval, openSettings: openSettings)
-    default: EmptyView()
+    case .disk: DiskPopup(monitor: monitor, interval: interval, openSettings: openSettings)
+    case .network: NetworkPopup(monitor: monitor, interval: interval, openSettings: openSettings)
+    case .battery: BatteryPopup(monitor: monitor, interval: interval, openSettings: openSettings)
     }
 }

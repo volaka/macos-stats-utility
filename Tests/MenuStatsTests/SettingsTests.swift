@@ -65,3 +65,21 @@ private func freshDefaults() -> UserDefaults {
         #expect(NSImage(systemSymbolName: metric.symbol, accessibilityDescription: nil) != nil, "\(metric.symbol)")
     }
 }
+
+@MainActor @Test func intervalSetterClampsInvalidValues() {
+    let store = freshDefaults()
+    let settings = Settings(defaults: store)
+    settings.interval = 5
+    #expect(settings.interval == 5)
+    settings.interval = 3
+    #expect(settings.interval == 2)
+    #expect(store.double(forKey: "updateInterval") == 2)
+}
+
+@MainActor @Test func fallbackVisibleItemCanBeTurnedOff() {
+    let store = freshDefaults()
+    store.set(["battery"], forKey: "enabledMetrics")
+    let settings = Settings(defaults: store, available: Set(Metric.allCases).subtracting([.battery]))
+    settings.setEnabled(false, for: .cpu)
+    #expect(settings.visible == [.gpu, .memory, .disk, .network])
+}

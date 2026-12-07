@@ -28,6 +28,10 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         observeVisible()
     }
 
+    func closePopovers() {
+        for popover in popovers.values where popover.isShown { popover.close() }
+    }
+
     private func observeVisible() {
         withObservationTracking {
             _ = settings.visible

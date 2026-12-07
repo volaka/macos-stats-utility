@@ -13,17 +13,21 @@ public final class Settings {
     public var available: Set<Metric>
     public private(set) var enabled: Set<Metric>
     public var interval: Double {
-        didSet { defaults.set(interval, forKey: Self.intervalKey) }
+        didSet {
+            if !Self.allowedIntervals.contains(interval) { interval = Self.defaultInterval }
+            defaults.set(interval, forKey: Self.intervalKey)
+        }
     }
 
     public init(defaults: UserDefaults = .standard, available: Set<Metric> = Set(Metric.allCases)) {
         self.defaults = defaults
         self.available = available
-        if let stored = defaults.array(forKey: Self.enabledKey) as? [String] {
-            enabled = Set(stored.compactMap(Metric.init(rawValue:)))
-        } else {
-            enabled = Self.defaultMetrics
+        var stored = Self.defaultMetrics
+        if let raw = defaults.array(forKey: Self.enabledKey) as? [String] {
+            stored = Set(raw.compactMap(Metric.init(rawValue:)))
         }
+        // A stored set with nothing shown would make `visible` fall back while `enabled` disagrees.
+        enabled = stored.isDisjoint(with: available) ? Self.defaultMetrics : stored
         let storedInterval = defaults.object(forKey: Self.intervalKey) as? Double
         interval = storedInterval.flatMap { Self.allowedIntervals.contains($0) ? $0 : nil } ?? Self.defaultInterval
     }

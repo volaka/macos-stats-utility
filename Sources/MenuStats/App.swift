@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import MenuStatsCore
 
 typealias AppSettings = MenuStatsCore.Settings
@@ -26,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settings: AppSettings?
     private var monitor: Monitor?
     private var controller: StatusBarController?
+    private var settingsWindow: NSWindow?
     private var observers: [any NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -36,8 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.start()
         self.settings = settings
         self.monitor = monitor
-        // Task 9 replaces this placeholder with the settings window.
-        controller = StatusBarController(monitor: monitor, settings: settings, openSettings: {})
+        controller = StatusBarController(
+            monitor: monitor, settings: settings, openSettings: { [weak self] in self?.openSettings() }
+        )
+        if CommandLine.arguments.dropFirst().contains("--settings") { openSettings() }
 
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
@@ -45,5 +49,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { monitor.refreshVolumes() }
             })
         }
+    }
+
+    func openSettings() {
+        guard let settings else { return }
+        controller?.closePopovers()
+        let window = settingsWindow ?? makeSettingsWindow(settings: settings)
+        if settingsWindow == nil {
+            settingsWindow = window
+            window.center()
+        }
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func makeSettingsWindow(settings: AppSettings) -> NSWindow {
+        let window = NSWindow(
+            contentViewController: NSHostingController(rootView: SettingsView(settings: settings))
+        )
+        window.styleMask = [.titled, .closable]
+        window.title = "MenuStats Settings"
+        window.isReleasedWhenClosed = false
+        return window
     }
 }

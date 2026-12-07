@@ -42,6 +42,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             monitor: monitor, settings: settings, openSettings: { [weak self] in self?.openSettings() }
         )
         if CommandLine.arguments.dropFirst().contains("--settings") { openSettings() }
+        // Debug aid for measuring popover placement: `--open cpu` opens that popup after launch.
+        let args = CommandLine.arguments
+        if let flag = args.firstIndex(of: "--open"), args.indices.contains(flag + 1),
+           let metric = Metric(rawValue: args[flag + 1]) {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                self?.controller?.open(metric)
+            }
+        }
 
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {

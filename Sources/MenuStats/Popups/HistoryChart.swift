@@ -36,20 +36,23 @@ struct HistoryChart: View {
         Chart {
             ForEach(series) { item in
                 ForEach(Array(item.values.enumerated()), id: \.offset) { point in
-                    AreaMark(x: .value("Sample", point.offset), y: .value(item.name, point.element),
+                    let position = xPosition(point.offset, of: item.values.count)
+                    AreaMark(x: .value("Sample", position), y: .value(item.name, point.element),
                              series: .value("Series", item.name), stacking: .unstacked)
                         .interpolationMethod(.catmullRom)
                         .foregroundStyle(item.color.opacity(0.35).gradient)
-                    LineMark(x: .value("Sample", point.offset), y: .value(item.name, point.element),
+                    LineMark(x: .value("Sample", position), y: .value(item.name, point.element),
                              series: .value("Series", "line-\(item.name)"))
                         .interpolationMethod(.catmullRom)
                         .foregroundStyle(item.color)
                 }
             }
             if let index = hoverIndex {
-                RuleMark(x: .value("Sample", index))
+                RuleMark(x: .value("Sample", xPosition(index, of: count)))
                     .foregroundStyle(.secondary.opacity(0.6))
-                    .annotation(position: .top, spacing: 2, overflowResolution: .init(x: .fit, y: .disabled)) {
+                    // Inside the plot area, so showing it never changes the popup layout.
+                    .annotation(position: .overlay, alignment: .top, spacing: 2,
+                                overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
                         Text(readout(at: index))
                             .font(.caption2.monospacedDigit())
                             .padding(.horizontal, 5)
@@ -58,7 +61,7 @@ struct HistoryChart: View {
                     }
             }
         }
-        .chartXScale(domain: 0...max(Monitor.historyLength - 1, lastIndex))
+        .chartXScale(domain: 0...(Monitor.historyLength - 1))
         .chartYScale(domain: 0...yMax)
         .chartXAxis(.hidden)
         .chartYAxis {
@@ -83,11 +86,15 @@ struct HistoryChart: View {
         .frame(height: 120)
     }
 
+    private func xPosition(_ index: Int, of count: Int) -> Int {
+        History.xPosition(index: index, count: count, length: Monitor.historyLength)
+    }
+
     private func index(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) -> Int? {
         guard !series.allSatisfy(\.values.isEmpty), let frame = proxy.plotFrame else { return nil }
         let plotX = location.x - geometry[frame].origin.x
         guard let sample: Double = proxy.value(atX: plotX) else { return nil }
-        return min(max(Int(sample.rounded()), 0), lastIndex)
+        return History.index(position: Int(sample.rounded()), count: count, length: Monitor.historyLength)
     }
 
     private func readout(at index: Int) -> String {

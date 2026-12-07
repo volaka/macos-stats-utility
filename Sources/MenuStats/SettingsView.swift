@@ -19,7 +19,12 @@ struct SettingsView: View {
                         get: { isOn },
                         set: { settings.setEnabled($0, for: metric) }
                     )) {
-                        Label(metric.title, systemImage: metric.symbol)
+                        Label {
+                            Text(metric.title)
+                        } icon: {
+                            // SF Symbols differ in width; a fixed frame keeps the labels aligned.
+                            Image(systemName: metric.symbol).frame(width: 20)
+                        }
                     }
                     .disabled(isOn && !settings.canDisable(metric))
                 }

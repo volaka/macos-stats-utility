@@ -11,6 +11,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private var items: [Metric: NSStatusItem] = [:]
     private var popovers: [Metric: NSPopover] = [:]
     private var lastClose: [Metric: Date] = [:]
+    private var shown: [Metric: MenuBarContent] = [:]
+    private var generations: [Metric: Int] = [:]
 
     /// A transient popover closes on mouse-down, just before the button action fires; a reopen
     /// that soon after its own close is that same click and must be ignored.
@@ -55,27 +57,45 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     private func makeItem(for metric: Metric) -> NSStatusItem {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let hosting = PassthroughHostingView(rootView: MenuBarLabel(metric: metric, monitor: monitor))
-        item.length = hosting.fittingSize.width
         if let button = item.button {
-            hosting.translatesAutoresizingMaskIntoConstraints = false
-            button.addSubview(hosting)
-            NSLayoutConstraint.activate([
-                hosting.leadingAnchor.constraint(equalTo: button.leadingAnchor),
-                hosting.trailingAnchor.constraint(equalTo: button.trailingAnchor),
-                hosting.topAnchor.constraint(equalTo: button.topAnchor),
-                hosting.bottomAnchor.constraint(equalTo: button.bottomAnchor)
-            ])
+            button.imagePosition = .imageOnly
             button.target = self
             button.action = #selector(toggle(_:))
             button.setAccessibilityLabel(metric.title)
             button.identifier = NSUserInterfaceItemIdentifier(metric.rawValue)
         }
+        shown[metric] = nil
+        let generation = (generations[metric] ?? 0) + 1
+        generations[metric] = generation
+        track(metric, item: item, generation: generation)
         return item
+    }
+
+    /// Re-renders the item whenever a value it shows changes; unchanged content is skipped.
+    private func track(_ metric: Metric, item: NSStatusItem, generation: Int) {
+        let content = withObservationTracking {
+            monitor.menuBarContent(for: metric)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generations[metric] == generation, let current = self.items[metric] else { return }
+                self.track(metric, item: current, generation: generation)
+            }
+        }
+        guard shown[metric] != content else { return }
+        shown[metric] = content
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        guard let image = MenuBarLabel.image(metric: metric, content: content, scale: scale) else { return }
+        item.button?.image = image
+        // Keep the item width fixed while its popover is open so the anchor cannot move.
+        if popovers[metric]?.isShown != true, item.length != image.size.width { item.length = image.size.width }
     }
 
     private func metric(for button: NSStatusBarButton) -> Metric? {
         button.identifier.flatMap { Metric(rawValue: $0.rawValue) }
+    }
+
+    func open(_ metric: Metric) {
+        if let button = items[metric]?.button { toggle(button) }
     }
 
     @objc private func toggle(_ sender: NSStatusBarButton) {
@@ -89,9 +109,15 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         let popover = NSPopover()
         popover.behavior = .transient
         popover.delegate = self
-        popover.contentViewController = NSHostingController(
+        let hosting = NSHostingController(
             rootView: popup(for: metric, monitor: monitor, interval: settings.interval, openSettings: openSettings)
         )
+        // A fixed content size: letting the hosting controller resize the popover after it is
+        // shown moved its window away from the status item.
+        hosting.sizingOptions = []
+        popover.contentViewController = hosting
+        popover.contentSize = hosting.sizeThatFits(in: CGSize(width: 320, height: 10_000))
+        popover.animates = false
         popovers[metric] = popover
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         NSApp.activate()

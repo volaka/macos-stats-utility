@@ -16,14 +16,17 @@ struct MemoryPopup: View {
                 DetailRow(label: "Wired", value: size(monitor.memory.wired))
                 DetailRow(label: "Compressed", value: size(monitor.memory.compressed))
                 DetailRow(label: "Cached files", value: size(monitor.memory.cached))
-                if let swap = monitor.swap {
-                    DetailRow(label: "Swap used", value: "\(size(swap.used)) of \(size(swap.total))")
-                }
+                // Always present so the popup height does not change when the first detail sample lands.
+                DetailRow(label: "Swap used", value: swapText)
                 DetailRow(label: "Pressure") {
                     Text(pressure.label).foregroundStyle(pressure.color).fontWeight(.medium)
                 }
             }
         }
+    }
+
+    private var swapText: String {
+        monitor.swap.map { "\(size($0.used)) of \(size($0.total))" } ?? "\u{2014}"
     }
 
     private func size(_ bytes: UInt64) -> String { Format.memory(Double(bytes)) }

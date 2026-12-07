@@ -1,3 +1,4 @@
+import Foundation
 import MenuStatsCore
 import SwiftUI
 
@@ -15,16 +16,20 @@ struct CPUPopup: View {
                 DetailRow(label: "User", value: Format.percent(monitor.cpu.user))
                 DetailRow(label: "System", value: Format.percent(monitor.cpu.system))
                 DetailRow(label: "Idle", value: Format.percent(monitor.cpu.idle))
-                if !monitor.coreLoads.isEmpty { cores }
-                if !monitor.topProcesses.isEmpty { processes }
+                // Both sections reserve their space before the first detail sample so the popup
+                // keeps one height for as long as it is open.
+                cores
+                processes
             }
         }
     }
 
     private var cores: some View {
-        let loads = monitor.coreLoads
+        let loads = monitor.coreLoads.isEmpty
+            ? Array(repeating: 0, count: ProcessInfo.processInfo.activeProcessorCount) : monitor.coreLoads
         // host_processor_info lists efficiency cores first, then performance cores.
         let split = monitor.coreLayout.map { min($0.efficiency, loads.count) }
+            ?? (monitor.coreLoads.isEmpty ? loads.count / 3 : nil)
         return VStack(alignment: .leading, spacing: 4) {
             DetailHeading("Cores")
             if let split {
@@ -50,9 +55,13 @@ struct CPUPopup: View {
     private var processes: some View {
         VStack(alignment: .leading, spacing: 4) {
             DetailHeading("Top processes")
-            ForEach(monitor.topProcesses.prefix(5)) { process in
-                DetailRow(label: process.name, value: Format.percent(process.usage))
-                    .lineLimit(1)
+            let top = Array(monitor.topProcesses.prefix(5))
+            ForEach(0..<5, id: \.self) { index in
+                if top.indices.contains(index) {
+                    DetailRow(label: top[index].name, value: Format.percent(top[index].usage)).lineLimit(1)
+                } else {
+                    DetailRow(label: "\u{2014}", value: "\u{2014}")
+                }
             }
         }
     }

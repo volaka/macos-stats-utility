@@ -1,12 +1,12 @@
 import Foundation
 
-enum Format {
-    static func bytes(_ value: Double) -> String {
+public enum Format {
+    public static func bytes(_ value: Double) -> String {
         scaled(value, base: 1000)
     }
 
     /// RAM is sized in binary units (36 GB = 36 × 1024³ bytes).
-    static func memory(_ value: Double) -> String {
+    public static func memory(_ value: Double) -> String {
         scaled(value, base: 1024)
     }
 
@@ -22,11 +22,11 @@ enum Format {
         return unit == 0 ? "\(Int(value)) B" : String(format: "%.1f %@", value, units[unit])
     }
 
-    static func rate(_ bytesPerSecond: Double) -> String {
+    public static func rate(_ bytesPerSecond: Double) -> String {
         bytes(bytesPerSecond) + "/s"
     }
 
-    static func percent(_ fraction: Double) -> String {
+    public static func percent(_ fraction: Double) -> String {
         "\(Int((fraction * 100).rounded()))%"
     }
 }

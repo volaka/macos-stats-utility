@@ -1,6 +1,6 @@
 import Testing
 import Foundation
-@testable import MenuStats
+@testable import MenuStatsCore
 
 @Test func cpuUsageIsBusyShareOfTicksBetweenSamples() {
     let old = CPUTicks(busy: 100, total: 1_000)
@@ -30,7 +30,7 @@ import Foundation
     let properties: [String: Any] = [
         "CurrentCapacity": 87, "MaxCapacity": 100, "IsCharging": true, "ExternalConnected": true,
         "AppleRawMaxCapacity": 5_231, "DesignCapacity": 6_249,
-        "CycleCount": 180, "Temperature": 3_107,
+        "CycleCount": 180, "Temperature": 3_107
     ]
     let battery = try #require(Stats.battery(from: properties))
     #expect(battery.charge == 0.87)

@@ -1,5 +1,5 @@
 import Testing
-@testable import MenuStats
+@testable import MenuStatsCore
 
 @Test func bytesUseDecimalUnits() {
     #expect(Format.bytes(512) == "512 B")
@@ -21,4 +21,8 @@ import Testing
 
 @Test func bytesMoveToNextUnitWhenRoundingReachesIt() {
     #expect(Format.bytes(999_960) == "1.0 MB")
+}
+
+@Test func versionIsSemantic() {
+    #expect(AppVersion.current.split(separator: ".").count == 3)
 }

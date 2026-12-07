@@ -301,3 +301,21 @@ private func quarantined(in directory: URL) throws -> [String] {
     await slow.restore()
     #expect(slow.cpuHistory.values == [0.7, 0.2])
 }
+
+@Test func readOnlyDatabaseIsNotPersistentAndLeftUntouched() async throws {
+    let temp = TempDB()
+    defer { withExtendedLifetime(temp) {} }
+    do {
+        let store = HistoryStore(url: temp.url)
+        await store.append([.init(series: .cpu, ts: 1, value: 0.5)])
+        await store.flush()
+    }
+    let manager = FileManager.default
+    try manager.setAttributes([.posixPermissions: 0o444], ofItemAtPath: temp.url.path)
+    let before = try Data(contentsOf: temp.url)
+
+    #expect(await HistoryStore(url: temp.url).isPersistent == false)
+    #expect(try Data(contentsOf: temp.url) == before)
+    #expect(try manager.attributesOfItem(atPath: temp.url.path)[.posixPermissions] as? Int == 0o444)
+    #expect(try quarantined(in: temp.directory).isEmpty)
+}

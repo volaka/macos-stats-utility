@@ -179,6 +179,8 @@ public actor HistoryStore {
             sqlite3_close(handle)
             return isCorruption(code) ? .corrupt : .failed
         }
+        // sqlite3_open silently falls back to read-only (file permissions): every write would fail.
+        if sqlite3_db_readonly(handle, "main") == 1 { return fail(SQLITE_READONLY) }
         let journal = sqlite3_exec(handle, "PRAGMA journal_mode=WAL", nil, nil, nil)
         if journal != SQLITE_OK { return fail(journal) }
         var state = inspect(handle)

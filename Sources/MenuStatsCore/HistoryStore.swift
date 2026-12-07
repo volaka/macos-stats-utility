@@ -29,6 +29,9 @@ private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self
 
 /// Persists graph samples in SQLite (schema v1). Never throws: when the database cannot be opened
 /// even after recovery, `isPersistent` is false and every call is a no-op.
+///
+/// The database is opened by the first call that needs it, on the actor, so creating a store never
+/// blocks the caller. Calls made while it opens wait their turn.
 public actor HistoryStore {
     private static let schemaVersion = "1"
     private static let busyTimeoutMillis: Int32 = 2000
@@ -43,10 +46,18 @@ public actor HistoryStore {
     // runs after the last reference is gone), so `nonisolated(unsafe)` is sound here.
     nonisolated(unsafe) private var conn: OpaquePointer?
     private var buffer: [StoredSample] = []
+    /// Set until the one attempt to open it.
+    private var unopened: URL?
 
-    public var isPersistent: Bool { conn != nil }
+    public var isPersistent: Bool { connection() != nil }
 
     public init(url: URL) {
+        unopened = url
+    }
+
+    private func connection() -> OpaquePointer? {
+        guard let url = unopened else { return conn }
+        unopened = nil
         switch Self.open(url) {
         case .opened(let handle):
             conn = handle
@@ -55,6 +66,7 @@ public actor HistoryStore {
         case .corrupt:
             if Self.moveAside(url), case .opened(let handle) = Self.open(url) { conn = handle }
         }
+        return conn
     }
 
     deinit {
@@ -62,14 +74,14 @@ public actor HistoryStore {
     }
 
     public func append(_ samples: [StoredSample]) {
-        guard conn != nil else { return }
+        guard connection() != nil else { return }
         buffer.append(contentsOf: samples)
     }
 
     public func flush() {
         let pending = buffer
         buffer = []
-        guard let conn, !pending.isEmpty else { return }
+        guard !pending.isEmpty, let conn = connection() else { return }
         guard sqlite3_exec(conn, "BEGIN", nil, nil, nil) == SQLITE_OK else { return }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(
@@ -96,7 +108,7 @@ public actor HistoryStore {
     }
 
     public func prune(olderThan cutoff: Double) {
-        guard let conn else { return }
+        guard let conn = connection() else { return }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(conn, "DELETE FROM samples WHERE ts < ?", -1, &statement, nil) == SQLITE_OK else {
             return
@@ -112,7 +124,7 @@ public actor HistoryStore {
 
     /// The newest `limit` samples with `ts >= cutoff`, in ascending time order.
     public func recent(_ series: Series, since cutoff: Double, limit: Int) -> [StoredSample] {
-        guard let conn else { return [] }
+        guard let conn = connection() else { return [] }
         let sql = "SELECT ts, value FROM samples WHERE series = ? AND ts >= ? ORDER BY ts DESC LIMIT ?"
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(conn, sql, -1, &statement, nil) == SQLITE_OK else { return [] }

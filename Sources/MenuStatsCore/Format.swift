@@ -40,6 +40,13 @@ public enum Format {
         celsius.map { String(format: "%.1f \u{00B0}C", $0) } ?? "\u{2014}"
     }
 
+    /// A whole number of hours or days, e.g. "1 hour", "7 days".
+    public static func period(seconds: Double) -> String {
+        let hours = Int(seconds / 3600)
+        let (count, unit) = hours < 24 ? (hours, "hour") : (hours / 24, "day")
+        return count == 1 ? "1 \(unit)" : "\(count) \(unit)s"
+    }
+
     /// Age of a sample, e.g. "now", "12s ago", "2m 5s ago".
     public static func ago(seconds: Double) -> String {
         let total = Int(max(seconds, 0).rounded())

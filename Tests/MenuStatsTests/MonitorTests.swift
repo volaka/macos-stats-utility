@@ -168,3 +168,36 @@ import Testing
     await monitor.flushHistory()
     #expect(await store.recent(.gpu, since: 0, limit: 10).map(\.value) == [0.25])
 }
+
+@MainActor @Test func samplesTakenBeforeTheStoreOpensAreWritten() async {
+    let temp = TempDB()
+    defer { withExtendedLifetime(temp) {} }
+    let reader = FakeReader()
+    reader.pages = MemoryPages(internal: 10, purgeable: 0, wired: 10, compressed: 0, external: 0)
+    let monitor = Monitor(
+        settings: makeSettings(), reader: reader, pageSize: 1, memoryTotal: 100,
+        store: HistoryStore(url: temp.url), now: { 1_000 })
+    monitor.sample(elapsed: 2)  // no suspension point yet, so the database is still unopened
+    monitor.sample(elapsed: 2)
+    #expect(!FileManager.default.fileExists(atPath: temp.url.path))
+    await monitor.flushHistory()
+    #expect(await HistoryStore(url: temp.url).recent(.memory, since: 0, limit: 10).map(\.value) == [0.2, 0.2])
+}
+
+@MainActor @Test func startRestoresBeforeRecordingTheFirstSample() async throws {
+    let temp = TempDB()
+    defer { withExtendedLifetime(temp) {} }
+    let seed = HistoryStore(url: temp.url)
+    await seed.append([.init(series: .memory, ts: 999, value: 0.7)])
+    await seed.flush()
+    let reader = FakeReader()
+    reader.pages = MemoryPages(internal: 10, purgeable: 0, wired: 10, compressed: 0, external: 0)
+    let monitor = Monitor(
+        settings: makeSettings(), reader: reader, pageSize: 1, memoryTotal: 100,
+        store: HistoryStore(url: temp.url), now: { 1_000 })
+    monitor.start()
+    for _ in 0..<500 where monitor.memoryHistory.values.count < 2 {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(monitor.memoryHistory.values == [0.7, 0.2])
+}

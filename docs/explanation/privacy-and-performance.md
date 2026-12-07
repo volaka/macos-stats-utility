@@ -16,7 +16,8 @@ the CPU popup is open.
 MenuStats saves two things: the settings in `com.volaka.menustats`, and the graph history in
 `~/Library/Application Support/MenuStats`. The history holds only the numbers behind the graphs, with
 the time of each. It never leaves your Mac, and it is deleted after the period you choose in
-[Settings](../reference/settings.md), 1 day by default. See
+[Settings](../reference/settings.md), 1 day by default. The exception is a damaged history file that
+MenuStats has set aside as `history.sqlite.corrupt-<timestamp>`: it stays until you delete it. See
 [History database](../reference/files.md#history-database).
 
 ## Performance

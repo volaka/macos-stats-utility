@@ -319,3 +319,28 @@ private func quarantined(in directory: URL) throws -> [String] {
     #expect(try manager.attributesOfItem(atPath: temp.url.path)[.posixPermissions] as? Int == 0o444)
     #expect(try quarantined(in: temp.directory).isEmpty)
 }
+
+@Test func creatingAStoreDoesNoDatabaseWork() async {
+    let temp = TempDB()
+    defer { withExtendedLifetime(temp) {} }
+    let store = HistoryStore(url: temp.url)  // the app does this on the main actor
+    #expect(!FileManager.default.fileExists(atPath: temp.directory.path))
+    #expect(await store.isPersistent)
+    #expect(FileManager.default.fileExists(atPath: temp.url.path))
+}
+
+@MainActor @Test func creatingAStoreOnALockedDatabaseDoesNotWaitForTheLock() async {
+    let temp = TempDB()
+    defer { withExtendedLifetime(temp) {} }
+    _ = await HistoryStore(url: temp.url).isPersistent
+    var owner: OpaquePointer?
+    #expect(sqlite3_open(temp.url.path, &owner) == SQLITE_OK)
+    defer { sqlite3_close(owner) }
+    #expect(rawExec(owner, "PRAGMA locking_mode=EXCLUSIVE"))
+    #expect(rawExec(owner, "INSERT INTO samples VALUES ('cpu', 1, 0.5)"))
+
+    var store: HistoryStore?
+    let elapsed = ContinuousClock().measure { store = HistoryStore(url: temp.url) }
+    #expect(elapsed < .seconds(1))  // the busy timeout is 2 s
+    #expect(await store?.isPersistent == false)
+}

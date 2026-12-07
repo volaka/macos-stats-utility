@@ -9,13 +9,13 @@
 | `$(brew --prefix)/var/log/menustats.log` | Output of the app when started with `brew services`. Output and errors go to the same file |
 | `~/Library/Preferences/com.volaka.menustats.plist` | Saved settings. See [Settings](settings.md#saved-preferences) |
 
+The release zip holds `MenuStats.app` and `LICENSE` side by side.
+
 ## Files MenuStats writes
 
 | Path | What it is |
 |---|---|
 | `~/Library/Application Support/MenuStats/history.sqlite` | Graph history. See [History database](#history-database) |
-
-The release zip holds `MenuStats.app` and `LICENSE` side by side.
 
 ## History database
 
@@ -46,6 +46,9 @@ the stored samples that are still inside the graph window, which is 120 times th
 If the file is damaged or has another schema version, MenuStats renames it to
 `history.sqlite.corrupt-<timestamp>` and starts a new one. If the database cannot be opened or written,
 history is kept in memory only.
+
+The history period does not apply to these renamed files. MenuStats never deletes them, so they stay
+until you remove them.
 
 To delete the history, quit MenuStats and remove the folder:
 

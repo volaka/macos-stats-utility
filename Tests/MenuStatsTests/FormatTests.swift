@@ -42,3 +42,7 @@ import Testing
     #expect(Format.temperature(31.07) == "31.1 \u{00B0}C")
     #expect(Format.temperature(nil) == "\u{2014}")
 }
+
+@MainActor @Test func retentionPeriodsReadAsHoursOrDays() {
+    #expect(Settings.allowedRetentions.map { Format.period(seconds: $0) } == ["1 hour", "1 day", "7 days"])
+}

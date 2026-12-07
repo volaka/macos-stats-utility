@@ -30,7 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
     private var observers: [any NSObjectProtocol] = []
     private var terminateSignal: (any DispatchSourceSignal)?
-    private var isAwaitingTerminate = false
+    private var quitTimeout: Timer?
+    private var hasRepliedToQuit = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         var available = Set(Metric.allCases)
@@ -65,21 +66,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Quit waits for the buffered history to reach the disk, but never longer than 2 s.
+    /// Quit waits for the buffered history to reach the disk, but never longer than 3 s: more than
+    /// SQLite's 2 s busy timeout, so a write that waits out a lock can still finish first.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let monitor else { return .terminateNow }
-        guard !isAwaitingTerminate else { return .terminateLater }
-        isAwaitingTerminate = true
+        guard quitTimeout == nil else { return .terminateLater }
         // A run loop timer fires even when the main queue cannot drain.
-        let timeout = Timer(timeInterval: 2, repeats: false) { _ in
-            MainActor.assumeIsolated { NSApp.reply(toApplicationShouldTerminate: true) }
+        let timeout = Timer(timeInterval: 3, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.replyToQuit() }
         }
         RunLoop.main.add(timeout, forMode: .common)
+        quitTimeout = timeout
         Task {
             await monitor.flushHistory()
-            NSApp.reply(toApplicationShouldTerminate: true)
+            replyToQuit()
         }
         return .terminateLater
+    }
+
+    private func replyToQuit() {
+        guard !hasRepliedToQuit else { return }
+        hasRepliedToQuit = true
+        quitTimeout?.invalidate()
+        NSApp.reply(toApplicationShouldTerminate: true)
     }
 
     /// `kill` and `brew services stop` send SIGTERM, which skips AppKit termination by default.

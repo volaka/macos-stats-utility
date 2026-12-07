@@ -126,3 +126,43 @@ import Testing
     monitor.refreshVolumes()
     #expect(reader.volumeCalls == 3)
 }
+
+@MainActor @Test func monitorRecordsSamplesForEveryHistory() async {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let store = HistoryStore(url: dir.appending(path: "history.sqlite"))
+    let reader = FakeReader()
+    reader.ticks = [.init(user: 0, system: 0, idle: 0, nice: 0), .init(user: 10, system: 0, idle: 10, nice: 0)]
+    reader.pages = MemoryPages(internal: 10, purgeable: 0, wired: 10, compressed: 0, external: 0)
+    reader.batteryValue = nil
+    let monitor = Monitor(settings: makeSettings(), reader: reader, memoryTotal: 1_000, store: store, now: { 42 })
+    monitor.detailMetrics = Set(Metric.allCases)
+    monitor.sample(elapsed: 1)
+    reader.disk = DiskBytes(read: 100, written: 200)
+    reader.net = NetBytes(received: 300, sent: 400)
+    monitor.sample(elapsed: 1)
+    await monitor.flushHistory()
+
+    func values(_ series: Series) async -> [Double] {
+        await store.recent(series, since: 0, limit: 10).map(\.value)
+    }
+    #expect(await values(.cpu) == [0.5])
+    #expect(await values(.memory).count == 2)
+    #expect(await values(.diskRead) == [100])
+    #expect(await values(.diskWrite) == [200])
+    #expect(await values(.netDown) == [300])
+    #expect(await values(.netUp) == [400])
+    #expect(await values(.gpu).isEmpty)
+    #expect(await store.recent(.cpu, since: 0, limit: 10).first?.ts == 42)
+}
+
+@MainActor @Test func monitorRecordsGPUWhenStatsExist() async {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let store = HistoryStore(url: dir.appending(path: "history.sqlite"))
+    let reader = FakeReader()
+    reader.gpuReading = GPUReading(name: "M", stats: GPUStats(utilization: 0.25, renderer: nil, tiler: nil))
+    let monitor = Monitor(settings: makeSettings(), reader: reader, store: store, now: { 1 })
+    monitor.detailMetrics = [.gpu]
+    monitor.sample(elapsed: 1)
+    await monitor.flushHistory()
+    #expect(await store.recent(.gpu, since: 0, limit: 10).map(\.value) == [0.25])
+}

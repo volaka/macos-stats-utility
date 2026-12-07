@@ -4,6 +4,9 @@ import Observation
 @MainActor @Observable
 public final class Settings {
     public static let allowedIntervals: [Double] = [1, 2, 5]
+    public static let allowedRetentions: [Double] = [3600, 86400, 604800]
+    private static let retentionKey = "historyRetention"
+    private static let defaultRetention: Double = 86400
     private static let enabledKey = "enabledMetrics"
     private static let intervalKey = "updateInterval"
     private static let defaultInterval: Double = 2
@@ -19,6 +22,14 @@ public final class Settings {
         }
     }
 
+    /// How long persisted history is kept, in seconds.
+    public var retention: Double {
+        didSet {
+            if !Self.allowedRetentions.contains(retention) { retention = Self.defaultRetention }
+            defaults.set(retention, forKey: Self.retentionKey)
+        }
+    }
+
     public init(defaults: UserDefaults = .standard, available: Set<Metric> = Set(Metric.allCases)) {
         self.defaults = defaults
         self.available = available
@@ -30,6 +41,9 @@ public final class Settings {
         enabled = stored.isDisjoint(with: available) ? Self.defaultMetrics : stored
         let storedInterval = defaults.object(forKey: Self.intervalKey) as? Double
         interval = storedInterval.flatMap { Self.allowedIntervals.contains($0) ? $0 : nil } ?? Self.defaultInterval
+        let storedRetention = defaults.object(forKey: Self.retentionKey) as? Double
+        retention = storedRetention.flatMap { Self.allowedRetentions.contains($0) ? $0 : nil }
+            ?? Self.defaultRetention
     }
 
     private static var defaultMetrics: Set<Metric> {

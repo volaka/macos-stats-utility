@@ -83,3 +83,17 @@ private func freshDefaults() -> UserDefaults {
     settings.setEnabled(false, for: .cpu)
     #expect(settings.visible == [.gpu, .memory, .disk, .network])
 }
+
+@MainActor @Test func retentionDefaultsToOneDayAndClamps() {
+    let store = freshDefaults()
+    let settings = Settings(defaults: store)
+    #expect(settings.retention == 86400)
+    settings.retention = 1234
+    #expect(settings.retention == 86400)
+    settings.retention = 3600
+    #expect(settings.retention == 3600)
+    #expect(store.double(forKey: "historyRetention") == 3600)
+    #expect(Settings(defaults: store).retention == 3600)
+    store.set(99.0, forKey: "historyRetention")
+    #expect(Settings(defaults: store).retention == 86400)
+}

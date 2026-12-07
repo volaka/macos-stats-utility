@@ -6,6 +6,8 @@ import Observation
 public final class Monitor {
     public static let historyLength = 120
     private static let volumeRefreshSeconds = 30.0
+    static let flushSeconds = 30.0
+    static let pruneSeconds = 3600.0
 
     public var detailMetrics: Set<Metric> = []
 
@@ -58,12 +60,25 @@ public final class Monitor {
     @ObservationIgnored private var volumesRead = false
     @ObservationIgnored private var volumeSeconds = 0.0
 
+    @ObservationIgnored private let store: HistoryStore?
+    @ObservationIgnored private let now: @Sendable () -> Double
+    @ObservationIgnored private var pending: [StoredSample] = []
+    @ObservationIgnored private var appendTask: Task<Void, Never>?
+    /// Seconds accumulated since the last flush; `historyMaintenance()` flushes at 30.
+    @ObservationIgnored var secondsSinceFlush = 0.0
+    /// Starts due so the first maintenance pass prunes; then hourly.
+    @ObservationIgnored var secondsSincePrune = Monitor.pruneSeconds
+
     public init(
         settings: Settings,
         reader: any SystemReading = LiveSystemReader(),
         pageSize: UInt64 = UInt64(getpagesize()),
-        memoryTotal: UInt64 = ProcessInfo.processInfo.physicalMemory
+        memoryTotal: UInt64 = ProcessInfo.processInfo.physicalMemory,
+        store: HistoryStore? = nil,
+        now: @escaping @Sendable () -> Double = { Date().timeIntervalSince1970 }
     ) {
+        self.store = store
+        self.now = now
         self.settings = settings
         self.reader = reader
         self.pageSize = pageSize
@@ -73,17 +88,66 @@ public final class Monitor {
     public func start() {
         guard task == nil else { return }
         task = Task { [weak self] in
+            await self?.restore()
             let clock = ContinuousClock()
             var last = clock.now
             while !Task.isCancelled {
                 guard let self else { return }
                 let now = clock.now
-                self.sample(elapsed: (now - last) / .seconds(1))
+                let elapsed = (now - last) / .seconds(1)
+                self.sample(elapsed: elapsed)
+                await self.historyMaintenance()
                 last = now
                 let interval = self.settings.interval
                 try? await clock.sleep(for: .seconds(interval))
             }
         }
+    }
+
+    /// Refills the in-memory histories from disk with samples inside the graph window.
+    public func restore() async {
+        guard let store else { return }
+        let cutoff = now() - Double(Self.historyLength) * settings.interval
+        for series in Series.allCases {
+            let rows = await store.recent(series, since: cutoff, limit: Self.historyLength)
+            for row in rows { record(row.value, for: series) }
+        }
+    }
+
+    /// Writes buffered samples to disk now (also used on quit).
+    public func flushHistory() async {
+        guard let store else { return }
+        await appendTask?.value
+        await store.flush()
+        secondsSinceFlush = 0
+    }
+
+    /// Flushes every 30 s and prunes at launch and then hourly, counted in sampled seconds.
+    func historyMaintenance() async {
+        guard let store else { return }
+        if secondsSinceFlush >= Self.flushSeconds { await flushHistory() }
+        if secondsSincePrune >= Self.pruneSeconds {
+            secondsSincePrune = 0
+            await store.prune(olderThan: now() - settings.retention)
+        }
+    }
+
+    private func record(_ value: Double, for series: Series) {
+        switch series {
+        case .cpu: cpuHistory.append(value)
+        case .gpu: gpuHistory.append(value)
+        case .memory: memoryHistory.append(value)
+        case .diskRead: diskReadHistory.append(value)
+        case .diskWrite: diskWriteHistory.append(value)
+        case .netDown: downloadHistory.append(value)
+        case .netUp: uploadHistory.append(value)
+        case .battery: batteryHistory.append(value)
+        }
+    }
+
+    private func persist(_ value: Double, _ series: Series) {
+        guard store != nil else { return }
+        pending.append(StoredSample(series: series, ts: now(), value: value))
     }
 
     public func refreshVolumes() {
@@ -100,6 +164,21 @@ public final class Monitor {
         sampleDisk(active.contains(.disk), seconds: seconds)
         sampleNetwork(active.contains(.network), seconds: seconds)
         sampleBattery(active.contains(.battery))
+        secondsSinceFlush += seconds
+        secondsSincePrune += seconds
+        submitPending()
+    }
+
+    /// Hands the tick's samples to the store in order (each task waits for the previous one).
+    private func submitPending() {
+        guard let store, !pending.isEmpty else { return }
+        let batch = pending
+        pending = []
+        let previous = appendTask
+        appendTask = Task {
+            await previous?.value
+            await store.append(batch)
+        }
     }
 
     private func sampleCPU(_ isActive: Bool, seconds: Double) {
@@ -113,6 +192,7 @@ public final class Monitor {
             if let lastTicks {
                 cpu = Stats.cpuLoad(from: lastTicks, to: ticks)
                 cpuHistory.append(cpu.total)
+                persist(cpu.total, .cpu)
             }
             lastTicks = ticks
         }
@@ -139,14 +219,21 @@ public final class Monitor {
     private func sampleGPU(_ isActive: Bool) {
         guard isActive else { return }
         gpu = reader.gpu()
-        if let stats = gpu?.stats { gpuHistory.append(stats.utilization) }
+        if let stats = gpu?.stats {
+            gpuHistory.append(stats.utilization)
+            persist(stats.utilization, .gpu)
+        }
     }
 
     private func sampleMemory(_ isActive: Bool) {
         guard isActive else { return }
         if let pages = reader.memoryPages() {
             memory = Stats.memoryBreakdown(pages, pageSize: pageSize)
-            if memoryTotal > 0 { memoryHistory.append(Double(memory.used) / Double(memoryTotal)) }
+            if memoryTotal > 0 {
+                let fraction = Double(memory.used) / Double(memoryTotal)
+                memoryHistory.append(fraction)
+                persist(fraction, .memory)
+            }
         }
         if detailMetrics.contains(.memory) {
             swap = reader.swap()
@@ -164,7 +251,9 @@ public final class Monitor {
             diskRead = Stats.rate(from: lastDisk.read, to: bytes.read, seconds: seconds)
             diskWrite = Stats.rate(from: lastDisk.written, to: bytes.written, seconds: seconds)
             diskReadHistory.append(diskRead)
+            persist(diskRead, .diskRead)
             diskWriteHistory.append(diskWrite)
+            persist(diskWrite, .diskWrite)
         }
         lastDisk = bytes
 
@@ -184,7 +273,9 @@ public final class Monitor {
             download = Stats.rate(from: lastNet.received, to: bytes.received, seconds: seconds)
             upload = Stats.rate(from: lastNet.sent, to: bytes.sent, seconds: seconds)
             downloadHistory.append(download)
+            persist(download, .netDown)
             uploadHistory.append(upload)
+            persist(upload, .netUp)
             if bytes.received >= lastNet.received { totalReceived += bytes.received - lastNet.received }
             if bytes.sent >= lastNet.sent { totalSent += bytes.sent - lastNet.sent }
         }
@@ -195,6 +286,9 @@ public final class Monitor {
     private func sampleBattery(_ isActive: Bool) {
         guard isActive else { return }
         battery = reader.battery()
-        if let battery { batteryHistory.append(battery.charge) }
+        if let battery {
+            batteryHistory.append(battery.charge)
+            persist(battery.charge, .battery)
+        }
     }
 }

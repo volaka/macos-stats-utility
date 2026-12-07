@@ -128,8 +128,9 @@ import Testing
 }
 
 @MainActor @Test func monitorRecordsSamplesForEveryHistory() async {
-    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    let store = HistoryStore(url: dir.appending(path: "history.sqlite"))
+    let temp = TempDB()
+    defer { withExtendedLifetime(temp) {} }
+    let store = HistoryStore(url: temp.url)
     let reader = FakeReader()
     reader.ticks = [.init(user: 0, system: 0, idle: 0, nice: 0), .init(user: 10, system: 0, idle: 10, nice: 0)]
     reader.pages = MemoryPages(internal: 10, purgeable: 0, wired: 10, compressed: 0, external: 0)
@@ -156,8 +157,9 @@ import Testing
 }
 
 @MainActor @Test func monitorRecordsGPUWhenStatsExist() async {
-    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    let store = HistoryStore(url: dir.appending(path: "history.sqlite"))
+    let temp = TempDB()
+    defer { withExtendedLifetime(temp) {} }
+    let store = HistoryStore(url: temp.url)
     let reader = FakeReader()
     reader.gpuReading = GPUReading(name: "M", stats: GPUStats(utilization: 0.25, renderer: nil, tiler: nil))
     let monitor = Monitor(settings: makeSettings(), reader: reader, store: store, now: { 1 })

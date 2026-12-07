@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SQLite3
 
 public enum Series: String, CaseIterable, Sendable {
@@ -23,12 +24,14 @@ public struct StoredSample: Equatable, Sendable {
     }
 }
 
+private let logger = Logger(subsystem: "MenuStats", category: "history")
 private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
 /// Persists graph samples in SQLite (schema v1). Never throws: when the database cannot be opened
 /// even after recovery, `isPersistent` is false and every call is a no-op.
 public actor HistoryStore {
     private static let schemaVersion = "1"
+    private static let busyTimeoutMillis: Int32 = 2000
 
     public static var defaultURL: URL {
         URL.applicationSupportDirectory
@@ -44,10 +47,13 @@ public actor HistoryStore {
     public var isPersistent: Bool { conn != nil }
 
     public init(url: URL) {
-        conn = Self.open(url)
-        if conn == nil {
-            Self.moveAside(url)
-            conn = Self.open(url)
+        switch Self.open(url) {
+        case .opened(let handle):
+            conn = handle
+        case .failed:
+            conn = nil
+        case .corrupt:
+            if Self.moveAside(url), case .opened(let handle) = Self.open(url) { conn = handle }
         }
     }
 
@@ -75,10 +81,11 @@ public actor HistoryStore {
         defer { sqlite3_finalize(statement) }
         for sample in pending {
             sqlite3_reset(statement)
-            sqlite3_bind_text(statement, 1, sample.series.rawValue, -1, sqliteTransient)
-            sqlite3_bind_double(statement, 2, sample.ts)
-            sqlite3_bind_double(statement, 3, sample.value)
-            guard sqlite3_step(statement) == SQLITE_DONE else {
+            guard sqlite3_bind_text(statement, 1, sample.series.rawValue, -1, sqliteTransient) == SQLITE_OK,
+                sqlite3_bind_double(statement, 2, sample.ts) == SQLITE_OK,
+                sqlite3_bind_double(statement, 3, sample.value) == SQLITE_OK,
+                sqlite3_step(statement) == SQLITE_DONE
+            else {
                 sqlite3_exec(conn, "ROLLBACK", nil, nil, nil)
                 return
             }
@@ -95,8 +102,12 @@ public actor HistoryStore {
             return
         }
         defer { sqlite3_finalize(statement) }
-        sqlite3_bind_double(statement, 1, cutoff)
-        sqlite3_step(statement)
+        guard sqlite3_bind_double(statement, 1, cutoff) == SQLITE_OK else { return }
+        let code = sqlite3_step(statement)
+        if code != SQLITE_DONE {
+            // Nothing to undo; the next hourly pass retries.
+            logger.error("History prune failed with SQLite code \(code)")
+        }
     }
 
     /// The newest `limit` samples with `ts >= cutoff`, in ascending time order.
@@ -106,9 +117,10 @@ public actor HistoryStore {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(conn, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, series.rawValue, -1, sqliteTransient)
-        sqlite3_bind_double(statement, 2, cutoff)
-        sqlite3_bind_int64(statement, 3, Int64(limit))
+        guard sqlite3_bind_text(statement, 1, series.rawValue, -1, sqliteTransient) == SQLITE_OK,
+            sqlite3_bind_double(statement, 2, cutoff) == SQLITE_OK,
+            sqlite3_bind_int64(statement, 3, Int64(limit)) == SQLITE_OK
+        else { return [] }
         var rows: [StoredSample] = []
         while sqlite3_step(statement) == SQLITE_ROW {
             rows.append(StoredSample(
@@ -119,54 +131,144 @@ public actor HistoryStore {
 
     // MARK: - Opening
 
-    private static func open(_ url: URL) -> OpaquePointer? {
-        try? FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    private enum OpenResult {
+        case opened(OpaquePointer)
+        /// The file is not a usable MenuStats database (not a database, corrupt, wrong schema).
+        case corrupt
+        /// Transient or environmental failure (busy, locked, disk full, permissions): leave the file alone.
+        case failed
+    }
+
+    private static func isCorruption(_ code: Int32) -> Bool {
+        let primary = code & 0xFF
+        return primary == SQLITE_NOTADB || primary == SQLITE_CORRUPT
+    }
+
+    private static func isLocked(_ code: Int32) -> Bool {
+        let primary = code & 0xFF
+        return primary == SQLITE_BUSY || primary == SQLITE_LOCKED
+    }
+
+    private static func open(_ url: URL) -> OpenResult {
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        } catch {
+            return .failed
+        }
+        // Closing a writable connection checkpoints the WAL into the main file, which would alter a
+        // damaged database before it is set aside. So look for damage through a read-only one first.
+        if FileManager.default.fileExists(atPath: url.path) {
+            switch probe(url) {
+            case .corrupt: return .corrupt
+            case .error(let code) where isLocked(code): return .failed
+            default: break
+            }
+        }
+        return openWritable(url)
+    }
+
+    private static func openWritable(_ url: URL) -> OpenResult {
         var handle: OpaquePointer?
         guard sqlite3_open(url.path, &handle) == SQLITE_OK, let handle else {
             sqlite3_close(handle)
-            return nil
+            return .failed
         }
-        let setup = [
-            "PRAGMA journal_mode=WAL",
-            "CREATE TABLE IF NOT EXISTS samples(series TEXT NOT NULL, ts REAL NOT NULL, value REAL NOT NULL)",
-            "CREATE INDEX IF NOT EXISTS samples_series_ts ON samples(series, ts)",
-            "CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-            "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', '\(schemaVersion)')"
-        ]
-        for sql in setup where !run(handle, sql) {
+        sqlite3_busy_timeout(handle, busyTimeoutMillis)
+        func fail(_ code: Int32) -> OpenResult {
             sqlite3_close(handle)
-            return nil
+            return isCorruption(code) ? .corrupt : .failed
         }
-        guard readSchemaVersion(handle) == schemaVersion else {
-            sqlite3_close(handle)
-            return nil
+        let journal = sqlite3_exec(handle, "PRAGMA journal_mode=WAL", nil, nil, nil)
+        if journal != SQLITE_OK { return fail(journal) }
+        var state = inspect(handle)
+        if case .empty = state {
+            // One transaction, so tables never exist without their schema_version row.
+            let code = sqlite3_exec(handle, createSchema, nil, nil, nil)
+            if code != SQLITE_OK { return fail(code) }
+            state = inspect(handle)
         }
-        return handle
+        switch state {
+        case .valid: return .opened(handle)
+        case .error(let code): return fail(code)
+        case .corrupt, .empty: return fail(SQLITE_CORRUPT)
+        }
     }
 
-    private static func run(_ conn: OpaquePointer, _ sql: String) -> Bool {
-        sqlite3_exec(conn, sql, nil, nil, nil) == SQLITE_OK
+    private static let createSchema = """
+        BEGIN IMMEDIATE;
+        CREATE TABLE IF NOT EXISTS samples(series TEXT NOT NULL, ts REAL NOT NULL, value REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS samples_series_ts ON samples(series, ts);
+        CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', '\(schemaVersion)');
+        COMMIT;
+        """
+
+    private enum Contents {
+        case empty
+        case valid
+        /// Damaged, or has tables but a missing or different `schema_version`.
+        case corrupt
+        case error(Int32)
     }
 
-    private static func readSchemaVersion(_ conn: OpaquePointer) -> String? {
+    private static func probe(_ url: URL) -> Contents {
+        var handle: OpaquePointer?
+        defer { sqlite3_close(handle) }
+        let code = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY, nil)
+        guard code == SQLITE_OK, let handle else { return .error(code) }
+        sqlite3_busy_timeout(handle, busyTimeoutMillis)
+        return inspect(handle)
+    }
+
+    private static func inspect(_ conn: OpaquePointer) -> Contents {
+        let (tableCode, tables) = firstText(conn, "SELECT count(*) FROM sqlite_master")
+        guard tableCode == SQLITE_ROW else {
+            return isCorruption(tableCode) ? .corrupt : .error(tableCode)
+        }
+        if tables == "0" { return .empty }
+        let (code, version) = firstText(conn, "SELECT value FROM meta WHERE key = 'schema_version'")
+        switch code & 0xFF {
+        case SQLITE_ROW: return version == schemaVersion ? .valid : .corrupt
+        // No row, or no usable `meta` table.
+        case SQLITE_DONE, SQLITE_ERROR: return .corrupt
+        default: return isCorruption(code) ? .corrupt : .error(code)
+        }
+    }
+
+    /// Result code of the first step (or of a failed prepare) and the first column's text.
+    private static func firstText(_ conn: OpaquePointer, _ sql: String) -> (Int32, String?) {
         var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(conn, "SELECT value FROM meta WHERE key = 'schema_version'", -1, &statement, nil)
-            == SQLITE_OK
-        else { return nil }
+        let prepared = sqlite3_prepare_v2(conn, sql, -1, &statement, nil)
+        guard prepared == SQLITE_OK else { return (prepared, nil) }
         defer { sqlite3_finalize(statement) }
-        guard sqlite3_step(statement) == SQLITE_ROW, let text = sqlite3_column_text(statement, 0) else { return nil }
-        return String(cString: text)
+        let code = sqlite3_step(statement)
+        guard code == SQLITE_ROW else { return (code, nil) }
+        return (code, sqlite3_column_text(statement, 0).map { String(cString: $0) })
     }
 
-    private static func moveAside(_ url: URL) {
+    /// Renames the database and its WAL/SHM sidecars to `<name>.corrupt-<unix-ts>[-n]`, never replacing
+    /// an earlier quarantined file. Returns false if the main file could not be moved.
+    private static func moveAside(_ url: URL) -> Bool {
         let manager = FileManager.default
         let stamp = Int(Date().timeIntervalSince1970)
-        let target = url.deletingLastPathComponent().appending(path: "\(url.lastPathComponent).corrupt-\(stamp)")
-        try? manager.removeItem(at: target)
-        try? manager.moveItem(at: url, to: target)
-        for suffix in ["-wal", "-shm"] {
-            try? manager.removeItem(at: URL(fileURLWithPath: url.path + suffix))
+        let directory = url.deletingLastPathComponent()
+        var name = "\(url.lastPathComponent).corrupt-\(stamp)"
+        var counter = 1
+        func isTaken(_ name: String) -> Bool {
+            ["", "-wal", "-shm"].contains { manager.fileExists(atPath: directory.appending(path: name + $0).path) }
         }
+        while isTaken(name) {
+            name = "\(url.lastPathComponent).corrupt-\(stamp)-\(counter)"
+            counter += 1
+        }
+        guard (try? manager.moveItem(at: url, to: directory.appending(path: name))) != nil else { return false }
+        for sidecar in ["-wal", "-shm"] {
+            let source = URL(fileURLWithPath: url.path + sidecar)
+            if manager.fileExists(atPath: source.path) {
+                try? manager.moveItem(at: source, to: directory.appending(path: name + sidecar))
+            }
+        }
+        return true
     }
 }

@@ -93,11 +93,10 @@ public final class Monitor {
             var last = clock.now
             while !Task.isCancelled {
                 guard let self else { return }
-                let now = clock.now
-                let elapsed = (now - last) / .seconds(1)
-                self.sample(elapsed: elapsed)
+                let tick = clock.now
+                self.sample(elapsed: (tick - last) / .seconds(1))
                 await self.historyMaintenance()
-                last = now
+                last = tick
                 let interval = self.settings.interval
                 try? await clock.sleep(for: .seconds(interval))
             }

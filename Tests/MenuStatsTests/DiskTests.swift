@@ -33,7 +33,7 @@ import Testing
 
 @Test func readVolumesIncludesStartupVolume() { #expect(Stats.readVolumes().contains { $0.isStartup }) }
 
-@Test func readDiskBytesIsNonZeroOnThisMac() { #expect(Stats.readDiskBytes().read > 0) }
+@Test(.requiresRealHardware) func readDiskBytesIsNonZeroOnThisMac() { #expect(Stats.readDiskBytes().read > 0) }
 
 @Test func volumeIgnoresZeroImportantUsageCapacity() {
     let values = VolumeValues(name: "SSD", total: 1000, availableImportant: 0, available: 854)

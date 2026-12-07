@@ -89,7 +89,7 @@ import Foundation
     #expect(battery.health == 0.5)
 }
 
-@Test(.enabled(if: !Stats.readBatteryProperties().isEmpty))
+@Test(.requiresRealHardware, .enabled(if: !Stats.readBatteryProperties().isEmpty))
 func liveBatteryIsReadable() throws {
     let battery = try #require(Stats.battery(from: Stats.readBatteryProperties()))
     #expect((0...1).contains(battery.charge))

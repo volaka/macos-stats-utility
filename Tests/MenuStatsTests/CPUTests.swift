@@ -37,7 +37,7 @@ import Foundation
     #expect(Stats.readCoreTicks().count == ProcessInfo.processInfo.processorCount)
 }
 
-@Test func coreLayoutMatchesProcessorCountWhenPresent() {
+@Test(.requiresRealHardware) func coreLayoutMatchesProcessorCountWhenPresent() {
     if let layout = Stats.readCoreLayout() {
         #expect(layout.performance + layout.efficiency == ProcessInfo.processInfo.processorCount)
     }

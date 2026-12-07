@@ -14,7 +14,7 @@ import Testing
     #expect(Stats.gpuStats(from: [:]) == nil)
 }
 
-@Test func readGPUOnAppleSiliconHasStats() throws {
+@Test(.requiresRealHardware) func readGPUOnAppleSiliconHasStats() throws {
     #if arch(arm64)
     #expect(try #require(Stats.readGPU()).stats != nil)
     #endif

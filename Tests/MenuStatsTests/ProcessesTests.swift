@@ -33,7 +33,8 @@ import Foundation
     #expect(Stats.readProcessTimes()[getpid()] != nil)
 }
 
-@Test func readProcessTimesCoversMostRunningProcesses() {
+// A fresh CI VM runs mostly system processes, which an unprivileged reader cannot see.
+@Test(.requiresRealHardware) func readProcessTimesCoversMostRunningProcesses() {
     let listed = Int(proc_listallpids(nil, 0))
     let times = Stats.readProcessTimes()
     // Some processes are unreadable without privileges, but a truncated PID list would keep far fewer.

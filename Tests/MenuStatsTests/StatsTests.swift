@@ -3,7 +3,7 @@ import Foundation
 @testable import MenuStatsCore
 
 @Test func memoryUsedMatchesActivityMonitor() {
-    let pages = MemoryPages(internal: 1_000, purgeable: 100, wired: 200, compressed: 50)
+    let pages = MemoryPages(internal: 1_000, purgeable: 100, wired: 200, compressed: 50, external: 0)
     #expect(Stats.memoryUsed(pages, pageSize: 16_384) == 1_150 * 16_384)
 }
 
@@ -50,7 +50,7 @@ import Foundation
 }
 
 @Test func memoryUsedTreatsExcessPurgeableAsZeroAppMemory() {
-    let pages = MemoryPages(internal: 100, purgeable: 200, wired: 10, compressed: 5)
+    let pages = MemoryPages(internal: 100, purgeable: 200, wired: 10, compressed: 5, external: 0)
     #expect(Stats.memoryUsed(pages, pageSize: 16_384) == 15 * 16_384)
 }
 

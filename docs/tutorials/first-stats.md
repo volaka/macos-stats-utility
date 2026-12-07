@@ -35,7 +35,7 @@ Look at the right side of your menu bar. MenuStats has no Dock icon and no main 
 You should see five items from left to right: CPU, GPU, Memory, Disk and Network. Each shows
 an icon and a live number.
 
-![The MenuStats items in the menu bar](../images/menubar.png){ width="428" }
+![The MenuStats items in the menu bar](../images/menubar.png){ width="408" }
 
 ## 4. Open a popup
 

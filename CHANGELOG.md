@@ -6,6 +6,11 @@ All notable changes to MenuStats are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-07
+
+### Changed
+- Menu bar values sit closer to their icons. Each item still keeps a fixed width.
+
 ## [1.0.0] - 2026-12-07
 
 ### Added
